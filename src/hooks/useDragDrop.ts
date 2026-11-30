@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { RENDERER_SECURITY, IMAGE_CONFIG, SECURITY_CONFIG } from '../constants/index.js';
 import type { Document, DraggableDocument } from '../types/document.js';
+import { markdownImage } from '../utils/markdownImage.js';
 
 const CONVERTIBLE_EXTENSIONS: readonly string[] = SECURITY_CONFIG.CONVERTIBLE_EXTENSIONS as unknown as readonly string[];
 const ALL_OPENABLE_EXTENSIONS = ['.md', '.markdown', ...CONVERTIBLE_EXTENSIONS];
@@ -294,7 +295,7 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
             if (result.data.relativePath) {
               // Insert markdown image syntax at cursor or end of content
               const filename = imageFile.name;
-              const imageMarkdown = `![${filename}](${encodeURI(result.data.relativePath)})`;
+              const imageMarkdown = markdownImage(filename, result.data.relativePath);
 
               // Append to content (you could enhance this to insert at cursor position)
               const newContent = activeDoc.content + '\n\n' + imageMarkdown;

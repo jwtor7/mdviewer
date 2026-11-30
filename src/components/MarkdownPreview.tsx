@@ -9,6 +9,7 @@ import CodeBlock from './CodeBlock';
 import MermaidDiagram from './MermaidDiagram';
 import { replaceTextContent, toggleTaskCheckbox } from '../utils/textEditing';
 import { createRehypeSpeakingHighlight } from '../utils/rehypeSpeakingHighlight';
+import { markdownImage } from '../utils/markdownImage';
 
 export interface MarkdownPreviewProps {
   content: string;
@@ -248,7 +249,7 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
 
         if (relativePath) {
           // Use encoded path for spaces
-          addedMarkdown += `![${imageFile.name}](${encodeURI(relativePath)})`;
+          addedMarkdown += markdownImage(imageFile.name, relativePath);
         }
       } catch (err) {
         console.error('Failed to handle pasted image', err);
