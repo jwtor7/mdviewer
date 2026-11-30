@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback, memo } from 'react';
 import mermaid from 'mermaid';
+import DOMPurify from 'dompurify';
 import type { ThemeMode } from '../constants/index.js';
 
 interface MermaidDiagramProps {
@@ -168,7 +169,9 @@ const MermaidDiagram = memo(({ chart, theme }: MermaidDiagramProps) => {
         const renderId = `${idRef.current}-${Date.now()}`;
         const { svg } = await mermaid.render(renderId, sanitizeChart(chart));
         if (!cancelled && containerRef.current) {
-          containerRef.current.innerHTML = svg;
+          containerRef.current.innerHTML = DOMPurify.sanitize(svg, {
+            USE_PROFILES: { svg: true, svgFilters: true },
+          });
 
           // Adaptive contrast: pick text color based on each node's actual fill
           const svgEl = containerRef.current.querySelector('svg');

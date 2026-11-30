@@ -1095,7 +1095,7 @@ ipcMain.handle(
   #diagram {
     transform-origin: center center;
   }
-  #diagram svg {
+  #diagram img {
     display: block;
     max-width: none;
     max-height: none;
@@ -1152,8 +1152,10 @@ ipcMain.handle(
   const container = document.getElementById('container');
   const zoomLabel = document.getElementById('zoom-level');
 
-  // Decode and insert SVG
-  diagram.innerHTML = atob('${encodedSvg}');
+  // SVG loaded as an image cannot execute embedded scripts.
+  const image = document.createElement('img');
+  image.src = 'data:image/svg+xml;base64,${encodedSvg}';
+  diagram.appendChild(image);
 
   let scale = 1;
   let panX = 0;
@@ -1168,7 +1170,7 @@ ipcMain.handle(
   }
 
   function fitToWindow() {
-    const svg = diagram.querySelector('svg');
+    const svg = diagram.querySelector('img');
     if (!svg) return;
     const svgRect = svg.getBoundingClientRect();
     const winW = window.innerWidth;
