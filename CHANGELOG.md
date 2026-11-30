@@ -5,7 +5,7 @@ All notable changes to mdviewer are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 2026-11-30 — 5.7.11
+## 2026-11-30 — 5.7.12
 
 ### Security
 - 5.7.5 — Update Zod to 4.6.7. Aikido issue 51863922.
@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 5.7.10 — Update mdast-util-to-hast to 13.2.1. Aikido issue 51863873.
 
 - 5.7.11 — Update lodash-es to 4.18.1. Aikido issue 51863872.
+
+- 5.7.12 — Update tinyexec to 1.1.2. Aikido issue 51863918.
 
 ## [5.7.4] - 2026-11-21
 
