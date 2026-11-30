@@ -840,7 +840,7 @@ ipcMain.handle(
   'reveal-in-finder',
   withValidatedIPCHandler(
     { schema: RevealInFinderDataSchema, handlerName: 'reveal-in-finder' },
-    async (data): Promise<void> => {
+    async (data, event): Promise<void> => {
       const { filePath } = data;
 
       try {
@@ -851,13 +851,14 @@ ipcMain.handle(
         }
 
         // Security: Verify file exists before revealing
-        const stats = await fsPromises.stat(filePath);
+        const selectedPath = requireSelectedFile(event, filePath);
+        const stats = await fsPromises.stat(selectedPath);
         if (!stats.isFile()) {
           throw new Error('Path is not a file');
         }
 
         // Reveal file in Finder (macOS), Explorer (Windows), or file manager (Linux)
-        shell.showItemInFolder(filePath);
+        shell.showItemInFolder(selectedPath);
       } catch (err) {
         const error = err as NodeJS.ErrnoException;
         console.error('Reveal in Finder error:', sanitizeError(error));
@@ -1010,6 +1011,10 @@ ipcMain.handle(
         const markdownDir = path.dirname(resolvedMarkdownPath);
         const imagesDir = path.join(markdownDir, 'images');
         await fsPromises.mkdir(imagesDir, { recursive: true });
+        if (await fsPromises.realpath(imagesDir) !==
+            path.join(await fsPromises.realpath(markdownDir), 'images')) {
+          throw new Error('Image directory must be beside the selected document');
+        }
 
         // Generate destination filename (handle collisions)
         const originalBasename = path.basename(imagePath);
@@ -1087,6 +1092,10 @@ ipcMain.handle(
         const markdownDir = path.dirname(resolvedMarkdownPath);
         const imagesDir = path.join(markdownDir, 'images');
         await fsPromises.mkdir(imagesDir, { recursive: true });
+        if (await fsPromises.realpath(imagesDir) !==
+            path.join(await fsPromises.realpath(markdownDir), 'images')) {
+          throw new Error('Image directory must be beside the selected document');
+        }
 
         // Generate filename based on document name
         const docBasename = path.basename(resolvedMarkdownPath, path.extname(resolvedMarkdownPath));
