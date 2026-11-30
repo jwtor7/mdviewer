@@ -5,7 +5,7 @@ All notable changes to mdviewer are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 2026-11-30 — 5.7.8
+## 2026-11-30 — 5.7.9
 
 ### Security
 - 5.7.5 — Update Zod to 4.6.7. Aikido issue 51863922.
@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 5.7.7 — Update DOMPurify to 3.4.17. Aikido issue 51863869.
 
 - 5.7.8 — Update Mermaid to 11.17.2. Aikido issue 51863874.
+
+- 5.7.9 — Update structured-clone to 1.3.1. Aikido issue 51863875.
 
 ## [5.7.4] - 2026-11-21
 
