@@ -1,6 +1,18 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent, webUtils } from 'electron';
 import type { ElectronAPI, FileOpenData } from './types/electron';
 
+// Only files from trusted native drop/paste events can authorize a path.
+function registerNativeFiles(event: DragEvent | ClipboardEvent): void {
+  if (!event.isTrusted) return;
+  const transfer = 'dataTransfer' in event ? event.dataTransfer : event.clipboardData;
+  if (!transfer) return;
+  const paths = Array.from(transfer.files, (file) => webUtils.getPathForFile(file)).filter(Boolean);
+  if (paths.length) ipcRenderer.send('grant-native-files', paths);
+}
+
+window.addEventListener('drop', registerNativeFiles, true);
+window.addEventListener('paste', registerNativeFiles, true);
+
 contextBridge.exposeInMainWorld('electronAPI', {
   onFileOpen: (callback: (data: FileOpenData) => void): (() => void) => {
     const subscription = (_: IpcRendererEvent, data: FileOpenData) => callback(data);
@@ -12,8 +24,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('file-new', subscription);
     return () => ipcRenderer.removeListener('file-new', subscription);
   },
-  onFileSave: (callback: (request: any) => void): (() => void) => {
-    const subscription = (_: IpcRendererEvent, request: any) => callback(request);
+  onFileSave: (callback: () => void): (() => void) => {
+    const subscription = () => callback();
     ipcRenderer.on('file-save', subscription);
     return () => ipcRenderer.removeListener('file-save', subscription);
   },
@@ -118,5 +130,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.removeListener('tts:engine-changed', handler);
     };
   },
-  logDebug: (message: string, data?: any): void => ipcRenderer.send('log-debug', { message, data }),
+  logDebug: (message: string, data?: unknown): void => ipcRenderer.send('log-debug', { message, data }),
 } satisfies ElectronAPI);

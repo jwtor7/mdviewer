@@ -5,7 +5,7 @@ All notable changes to mdviewer are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 2026-11-30 — 5.7.17
+## 2026-11-30 — 5.7.18
 
 ### Security
 - 5.7.5 — Update Zod to 4.6.7. Aikido issue 51863922.
@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 5.7.16 — Escape dropped and pasted image names and destinations. Aikido issue 51864644.
 
 - 5.7.17 — Bound preview expansion and reject nonregular image sources. Aikido issue 51864636.
+
+- 5.7.18 — Authorize file IPC from native selections and save dialogs. Aikido issue 51864637.
 
 ## [5.7.4] - 2026-11-21
 

@@ -6,13 +6,14 @@ import fs from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
 import os from 'node:os';
 import { SECURITY_CONFIG, IMAGE_CONFIG } from './constants/index.js';
+import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import type { FileOpenData } from './types/electron';
 import { generatePDFHTML } from './utils/pdfRenderer.js';
 import { convertMarkdownToText } from './utils/textConverter.js';
 import { validateFileContent } from './utils/fileValidator.js';
 import { withIPCHandlerNoInput, withValidatedIPCHandler } from './main/security/ipcValidation.js';
 import { isPathSafe, sanitizeError, validateExternalUrl } from './main/security/pathValidation.js';
-import { isMarkdownFile, isConvertibleFile, convertToMarkdown, getFileDialogFilters, MarkitdownNotInstalledError } from './main/markitdown.js';
+import { isConvertibleFile, convertToMarkdown, MarkitdownNotInstalledError } from './main/markitdown.js';
 import {
   SaveFileDataSchema,
   ReadFileDataSchema,
@@ -39,7 +40,7 @@ import {
   setMainWindow,
   getOpenWindowCount,
 } from './main/windowManager.js';
-import { watchFile, unwatchFile, unwatchAllForWindow, isFileWatched } from './main/fileWatcher.js';
+import { watchFile, unwatchFile, isFileWatched } from './main/fileWatcher.js';
 import { defocusExternalOpen } from './main/externalOpenDefocus.js';
 import { routeOpenFile } from './main/openFileRouter.js';
 
@@ -76,6 +77,40 @@ if (started) {
 
 let mainWindow: BrowserWindow | null = null;
 let pendingFileToOpen: string | null = null;
+
+// File grants come only from native selection, save dialogs, or the isolated preload.
+const fileGrants = new WeakMap<WebContents, Map<string, string>>();
+
+function grantFile(sender: WebContents, filePath: string, resolved: string): void {
+  if (sender.isDestroyed()) return;
+  let grants = fileGrants.get(sender);
+  if (!grants) {
+    const windowGrants = new Map<string, string>();
+    grants = windowGrants;
+    fileGrants.set(sender, windowGrants);
+    sender.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) windowGrants.clear();
+    });
+  }
+  grants.set(path.resolve(filePath), resolved);
+}
+
+function requireFile(sender: WebContents, filePath: string): string {
+  const resolved = fileGrants.get(sender)?.get(path.resolve(filePath));
+  if (!resolved || fs.realpathSync(filePath) !== resolved) {
+    throw new Error('Select the file before accessing it.');
+  }
+  return resolved;
+}
+
+function isMainFrame(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  return event.senderFrame !== null && event.senderFrame === event.sender.mainFrame;
+}
+
+function requireSelectedFile(event: IpcMainInvokeEvent, filePath: string): string {
+  if (!isMainFrame(event)) throw new Error('Invalid file request origin.');
+  return requireFile(event.sender, filePath);
+}
 
 // Recent files management
 const MAX_RECENT_FILES = 50;
@@ -256,7 +291,12 @@ const clearRecentFiles = (): void => {
  * @param filepath - The file path to open
  * @param targetWindow - The window to send the file content to (defaults to mainWindow)
  */
-const openFile = async (filepath: string, targetWindow: BrowserWindow | null = mainWindow): Promise<void> => {
+const openFile = async (
+  filepath: string,
+  targetWindow: BrowserWindow | null = mainWindow,
+  authorizedPath?: string,
+): Promise<void> => {
+  const targetFrame = targetWindow?.webContents.mainFrame;
   try {
     if (!isPathSafe(filepath)) {
       dialog.showErrorBox(
@@ -266,7 +306,8 @@ const openFile = async (filepath: string, targetWindow: BrowserWindow | null = m
       return;
     }
 
-    const stats = await fsPromises.stat(filepath);
+    const resolved = authorizedPath ?? await fsPromises.realpath(filepath);
+    const stats = await fsPromises.stat(resolved);
     if (!stats.isFile()) throw new Error('Selected path is not a file.');
     if (stats.size > SECURITY_CONFIG.MAX_FILE_SIZE) {
       const maxSizeMB = SECURITY_CONFIG.MAX_FILE_SIZE / (1024 * 1024);
@@ -283,7 +324,7 @@ const openFile = async (filepath: string, targetWindow: BrowserWindow | null = m
 
     if (isConvertibleFile(filepath)) {
       try {
-        content = await convertToMarkdown(filepath);
+        content = await convertToMarkdown(resolved);
         isConverted = true;
       } catch (err) {
         console.error('markitdown conversion error:', err);
@@ -301,7 +342,7 @@ const openFile = async (filepath: string, targetWindow: BrowserWindow | null = m
         return;
       }
     } else {
-      const buffer = await fsPromises.readFile(filepath);
+      const buffer = await fsPromises.readFile(resolved);
       const validation = validateFileContent(buffer);
       if (!validation.valid || !validation.content) {
         console.warn(`[SECURITY] File integrity validation failed for: ${path.basename(filepath)}`);
@@ -324,7 +365,7 @@ const openFile = async (filepath: string, targetWindow: BrowserWindow | null = m
       return;
     }
 
-    if (targetWindow && !targetWindow.isDestroyed()) {
+    if (targetWindow && !targetWindow.isDestroyed() && targetWindow.webContents.mainFrame === targetFrame) {
       const fileData: FileOpenData = {
         filePath: filepath,
         content,
@@ -332,6 +373,7 @@ const openFile = async (filepath: string, targetWindow: BrowserWindow | null = m
         isConverted,
         originalFormat: ext,
       };
+      grantFile(targetWindow.webContents, filepath, resolved);
       targetWindow.webContents.send('file-open', fileData);
 
       addRecentFile(filepath);
@@ -346,13 +388,31 @@ const openFile = async (filepath: string, targetWindow: BrowserWindow | null = m
 // Tab drag and drop status tracking
 
 
+// This channel is private to the isolated preload's trusted OS file events.
+ipcMain.on('grant-native-files', (event, files: unknown) => {
+  if (!isMainFrame(event) || !BrowserWindow.fromWebContents(event.sender) || !Array.isArray(files)) return;
+  for (const filePath of files) {
+    if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) continue;
+    const isImage = (IMAGE_CONFIG.ALLOWED_IMAGE_EXTENSIONS as readonly string[]).includes(
+      path.extname(filePath).toLowerCase()
+    );
+    if (!isImage && !isPathSafe(filePath)) continue;
+    try {
+      grantFile(event.sender, filePath, fs.realpathSync(filePath));
+    } catch {
+      // The selected file may have disappeared before the drop was processed.
+    }
+  }
+});
+
 ipcMain.handle(
   'open-file-path',
   withValidatedIPCHandler(
     { schema: OpenFilePathDataSchema, handlerName: 'open-file-path' },
     async ({ filePath }, event): Promise<void> => {
       const win = BrowserWindow.fromWebContents(event.sender);
-      await openFile(filePath, win);
+      const selectedPath = requireSelectedFile(event, filePath);
+      await openFile(filePath, win, selectedPath);
     }
   )
 );
@@ -369,7 +429,13 @@ ipcMain.on('watch-file', (event, data: unknown) => {
   const { filePath } = data as { filePath: string };
   if (typeof filePath !== 'string') return;
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (win) watchFile(filePath, win);
+  if (!win || !isMainFrame(event)) return;
+  try {
+    requireFile(event.sender, filePath);
+    watchFile(filePath, win);
+  } catch {
+    // Only user-selected documents can be watched.
+  }
 });
 
 ipcMain.on('unwatch-file', (event, data: unknown) => {
@@ -447,7 +513,7 @@ ipcMain.handle(
   'create-window-for-tab',
   withValidatedIPCHandler(
     { schema: CreateWindowForTabDataSchema, handlerName: 'create-window-for-tab' },
-    async (data): Promise<void> => {
+    async (data, event): Promise<void> => {
       const { filePath, content } = data;
 
       // Security: Validate content size
@@ -463,8 +529,10 @@ ipcMain.handle(
         throw new Error('Too many windows open');
       }
 
-      // Security: Sanitize filePath to prevent path traversal
-      const safePath = filePath ? path.basename(filePath) : null;
+      const selectedPath = filePath && path.isAbsolute(filePath)
+        ? requireSelectedFile(event, filePath)
+        : null;
+      const safePath = selectedPath ? filePath : filePath ? path.basename(filePath) : null;
 
       const win = createWindow(appPreferences, openFile);
       win.once('ready-to-show', () => {
@@ -473,6 +541,7 @@ ipcMain.handle(
           content,
           name: safePath ? path.basename(safePath) : 'Untitled'
         };
+        if (safePath && selectedPath) grantFile(win.webContents, safePath, selectedPath);
         win.webContents.send('file-open', fileData);
       });
     }
@@ -568,7 +637,12 @@ ipcMain.handle(
   withValidatedIPCHandler(
     { schema: SaveFileDataSchema, handlerName: 'save-file' },
     async (data: SaveFileDataInput, event): Promise<{ filePath?: string; error?: string }> => {
+      if (!isMainFrame(event)) throw new Error('Invalid file request origin.');
       const { content, filename, filePath } = data;
+      const grantSavedFile = async (savedPath: string): Promise<void> => {
+        const resolved = await fsPromises.realpath(savedPath);
+        if (!event.sender.isDestroyed() && isMainFrame(event)) grantFile(event.sender, savedPath, resolved);
+      };
 
       // Security: Validate content size
       if (content.length > SECURITY_CONFIG.MAX_CONTENT_SIZE) {
@@ -649,6 +723,7 @@ ipcMain.handle(
           // Save to file
           await fsPromises.writeFile(result.filePath, pdfData);
 
+          await grantSavedFile(result.filePath);
           return { filePath: result.filePath };
         } catch (pdfErr) {
           console.error('PDF export error:', pdfErr);
@@ -662,6 +737,7 @@ ipcMain.handle(
         try {
           const plainText = convertMarkdownToText(content);
           await fsPromises.writeFile(result.filePath, plainText, 'utf-8');
+          await grantSavedFile(result.filePath);
           return { filePath: result.filePath };
         } catch (txtErr) {
           console.error('Text export error:', txtErr);
@@ -676,6 +752,7 @@ ipcMain.handle(
           addRecentFile(result.filePath);
         }
 
+        await grantSavedFile(result.filePath);
         return { filePath: result.filePath };
       }
     }
@@ -687,8 +764,9 @@ ipcMain.handle(
   'read-file',
   withValidatedIPCHandler(
     { schema: ReadFileDataSchema, handlerName: 'read-file' },
-    async (data: ReadFileDataInput): Promise<{ content: string; error?: string }> => {
+    async (data: ReadFileDataInput, event): Promise<{ content: string; error?: string }> => {
       const { filePath } = data;
+      const selectedPath = requireSelectedFile(event, filePath);
 
       // Security: Validate file path to prevent path traversal and enforce allowed extensions
       if (!isPathSafe(filePath)) {
@@ -697,7 +775,7 @@ ipcMain.handle(
       }
 
       // Security: Check file size to prevent memory exhaustion
-      const stats = await fsPromises.stat(filePath);
+      const stats = await fsPromises.stat(selectedPath);
       if (!stats.isFile()) throw new Error('Selected path is not a file.');
       if (stats.size > SECURITY_CONFIG.MAX_FILE_SIZE) {
         const maxSizeMB = SECURITY_CONFIG.MAX_FILE_SIZE / (1024 * 1024);
@@ -705,7 +783,7 @@ ipcMain.handle(
       }
 
       // Security: Read file as Buffer first for integrity validation (MEDIUM-2 fix)
-      const buffer = await fsPromises.readFile(filePath);
+      const buffer = await fsPromises.readFile(selectedPath);
 
       // Security: Validate file content integrity (UTF-8, BOM, binary detection)
       const validation = validateFileContent(buffer);
@@ -793,7 +871,7 @@ ipcMain.handle(
   'read-image-file',
   withValidatedIPCHandler(
     { schema: ReadImageFileDataSchema, handlerName: 'read-image-file' },
-    async (data): Promise<{ dataUri: string }> => {
+    async (data, event): Promise<{ dataUri: string }> => {
       const { imagePath, markdownFilePath } = data;
 
       try {
@@ -802,7 +880,8 @@ ipcMain.handle(
           throw new Error('Invalid markdown file path');
         }
 
-        const markdownStats = await fsPromises.stat(markdownFilePath);
+        const selectedDocument = requireSelectedFile(event, markdownFilePath);
+        const markdownStats = await fsPromises.stat(selectedDocument);
         if (!markdownStats.isFile()) {
           throw new Error('Markdown path is not a file');
         }
@@ -835,8 +914,15 @@ ipcMain.handle(
           throw new Error(`Invalid image type. Allowed: ${allowedExtensions.join(', ')}`);
         }
 
+        const realImagePath = await fsPromises.realpath(resolvedImagePath);
+        const realMarkdownDir = await fsPromises.realpath(markdownDir);
+        const realRelativePath = path.relative(realMarkdownDir, realImagePath);
+        if (realRelativePath.startsWith('..') || path.isAbsolute(realRelativePath)) {
+          throw new Error('Image path must be relative to markdown file');
+        }
+
         // Security: Check file size to prevent memory exhaustion
-        const stats = await fsPromises.stat(resolvedImagePath);
+        const stats = await fsPromises.stat(realImagePath);
         if (!stats.isFile()) throw new Error('Image path is not a file.');
         if (stats.size > IMAGE_CONFIG.MAX_IMAGE_FILE_SIZE) {
           const maxSizeMB = IMAGE_CONFIG.MAX_IMAGE_FILE_SIZE / (1024 * 1024);
@@ -844,18 +930,18 @@ ipcMain.handle(
         }
 
         // Read file as buffer
-        const buffer = await fsPromises.readFile(resolvedImagePath);
+        const buffer = await fsPromises.readFile(realImagePath);
 
         // Determine MIME type based on extension
-        const mimeTypes: Record<string, string> = {
+        const mimeTypes = new Map<string, string>(Object.entries({
           '.png': 'image/png',
           '.jpg': 'image/jpeg',
           '.jpeg': 'image/jpeg',
           '.gif': 'image/gif',
           '.svg': 'image/svg+xml',
           '.webp': 'image/webp',
-        };
-        const mimeType = mimeTypes[ext] || 'application/octet-stream';
+        }));
+        const mimeType = mimeTypes.get(ext) || 'application/octet-stream';
 
         // Convert to base64 data URI
         const base64 = buffer.toString('base64');
@@ -885,7 +971,7 @@ ipcMain.handle(
   'copy-image-to-document',
   withValidatedIPCHandler(
     { schema: CopyImageToDocumentDataSchema, handlerName: 'copy-image-to-document' },
-    async (data): Promise<{ relativePath: string }> => {
+    async (data, event): Promise<{ relativePath: string }> => {
       const { imagePath, markdownFilePath } = data;
 
       try {
@@ -894,17 +980,18 @@ ipcMain.handle(
           throw new Error('Invalid markdown file path');
         }
 
-        const markdownStats = await fsPromises.stat(markdownFilePath);
+        const selectedDocument = requireSelectedFile(event, markdownFilePath);
+        const markdownStats = await fsPromises.stat(selectedDocument);
         if (!markdownStats.isFile()) {
           throw new Error('Markdown path is not a file');
         }
 
         // Security: Resolve paths to prevent traversal
-        const resolvedImagePath = path.resolve(imagePath);
+        const resolvedImagePath = requireSelectedFile(event, imagePath);
         const resolvedMarkdownPath = path.resolve(markdownFilePath);
 
         // Security: Validate image file extension
-        const ext = path.extname(resolvedImagePath).toLowerCase();
+        const ext = path.extname(imagePath).toLowerCase();
         const allowedExtensions = IMAGE_CONFIG.ALLOWED_IMAGE_EXTENSIONS as readonly string[];
         if (!allowedExtensions.includes(ext)) {
           console.warn(`Rejected image file with invalid extension: ${ext}`);
@@ -925,7 +1012,7 @@ ipcMain.handle(
         await fsPromises.mkdir(imagesDir, { recursive: true });
 
         // Generate destination filename (handle collisions)
-        const originalBasename = path.basename(resolvedImagePath);
+        const originalBasename = path.basename(imagePath);
         const baseName = path.basename(originalBasename, ext);
         let destFilename = originalBasename;
         let counter = 1;
@@ -956,7 +1043,7 @@ ipcMain.handle(
   'save-image-from-data',
   withValidatedIPCHandler(
     { schema: SaveImageFromDataSchema, handlerName: 'save-image-from-data' },
-    async (data): Promise<{ relativePath: string }> => {
+    async (data, event): Promise<{ relativePath: string }> => {
       const { imageData, markdownFilePath } = data;
 
       try {
@@ -965,7 +1052,8 @@ ipcMain.handle(
           throw new Error('Invalid markdown file path');
         }
 
-        const markdownStats = await fsPromises.stat(markdownFilePath);
+        const selectedDocument = requireSelectedFile(event, markdownFilePath);
+        const markdownStats = await fsPromises.stat(selectedDocument);
         if (!markdownStats.isFile()) {
           throw new Error('Markdown path is not a file');
         }
