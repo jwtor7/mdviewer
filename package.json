@@ -1,7 +1,7 @@
 {
   "name": "mdviewer",
   "productName": "mdviewer",
-  "version": "5.7.5",
+  "version": "5.7.6",
   "description": "A feature-rich, accessible Markdown Viewer for macOS",
   "main": ".vite/build/main.js",
   "build": {
@@ -104,5 +104,8 @@
     "remark-rehype": "^11.1.2",
     "unified": "^11.0.5",
     "zod": "4.6.7"
+  },
+  "overrides": {
+    "uuid": "11.1.1"
   }
 }
