@@ -1,7 +1,7 @@
 {
   "name": "mdviewer",
   "productName": "mdviewer",
-  "version": "5.7.6",
+  "version": "5.7.7",
   "description": "A feature-rich, accessible Markdown Viewer for macOS",
   "main": ".vite/build/main.js",
   "build": {
@@ -91,6 +91,7 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
+    "dompurify": "3.4.17",
     "electron-squirrel-startup": "^1.0.1",
     "mermaid": "^11.12.3",
     "react": "^19.2.0",
@@ -106,6 +107,7 @@
     "zod": "4.6.7"
   },
   "overrides": {
-    "uuid": "11.1.1"
+    "uuid": "11.1.1",
+    "dompurify": "$dompurify"
   }
 }
