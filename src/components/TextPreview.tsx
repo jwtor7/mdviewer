@@ -1,6 +1,8 @@
 import React, { memo, useMemo, useEffect, useRef } from 'react';
 import { convertMarkdownToText } from '../utils/textConverter';
 
+const MAX_SEARCH_HIGHLIGHTS = 500;
+
 export interface TextPreviewProps {
   content: string;
   searchTerm?: string;
@@ -17,7 +19,7 @@ const highlightText = (text: string, searchTerm: string, caseSensitive: boolean,
 
   const matches: { start: number; end: number }[] = [];
   let index = 0;
-  while (index < compareText.length) {
+  while (index < compareText.length && matches.length < MAX_SEARCH_HIGHLIGHTS) {
     const foundIndex = compareText.indexOf(searchText, index);
     if (foundIndex === -1) break;
     matches.push({ start: foundIndex, end: foundIndex + searchTerm.length });

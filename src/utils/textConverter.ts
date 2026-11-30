@@ -12,6 +12,9 @@ import type { Root, Content, Parent, PhrasingContent, TableCell, TableRow } from
 
 // Horizontal rule character (box drawing character for clean appearance)
 const HORIZONTAL_RULE = '\u2500'.repeat(40);
+const MAX_TABLE_ROWS = 100;
+const MAX_TABLE_COLUMNS = 30;
+const MAX_TABLE_CELL_LENGTH = 200;
 
 // Box-drawing characters for ASCII tables
 const BOX = {
@@ -34,14 +37,15 @@ const BOX = {
 const getColumnWidths = (rows: TableRow[], extractFn: (cell: TableCell) => string): number[] => {
   if (rows.length === 0) return [];
 
-  const columnCount = rows[0].children.length;
+  const columnCount = Math.min(rows[0].children.length, MAX_TABLE_COLUMNS);
   const widths: number[] = new Array(columnCount).fill(0);
 
-  for (const row of rows) {
+  for (const row of rows.slice(0, MAX_TABLE_ROWS)) {
     const cells = row.children as TableCell[];
     cells.forEach((cell, index) => {
       if (index < columnCount) {
-        const text = extractFn(cell);
+        const text = extractFn(cell).slice(0, MAX_TABLE_CELL_LENGTH);
+        // eslint-disable-next-line security/detect-object-injection -- Numeric column index is bounded by columnCount above.
         widths[index] = Math.max(widths[index], text.length);
       }
     });
@@ -77,8 +81,9 @@ const createTableRow = (
   extractFn: (cell: TableCell) => string
 ): string => {
   const paddedCells = widths.map((width, index) => {
+    // eslint-disable-next-line security/detect-object-injection -- Numeric column index supplied by Array.map; missing cells are handled below.
     const cell = cells[index];
-    const text = cell ? extractFn(cell) : '';
+    const text = cell ? extractFn(cell).slice(0, MAX_TABLE_CELL_LENGTH) : '';
     return ' ' + text.padEnd(width) + ' ';
   });
   return BOX.vertical + paddedCells.join(BOX.vertical) + BOX.vertical;
@@ -93,7 +98,11 @@ const convertTableToAscii = (rows: TableRow[], extractFn: (node: Content | Root)
   // Type-safe extract function for TableCell
   const extractCell = (cell: TableCell): string => extractFn(cell);
 
-  const widths = getColumnWidths(rows, extractCell);
+  const boundedRows = rows.slice(0, MAX_TABLE_ROWS).map(row => ({
+    ...row,
+    children: row.children.slice(0, MAX_TABLE_COLUMNS),
+  }));
+  const widths = getColumnWidths(boundedRows, extractCell);
   if (widths.length === 0) return '';
 
   const lines: string[] = [];
@@ -102,21 +111,24 @@ const convertTableToAscii = (rows: TableRow[], extractFn: (node: Content | Root)
   lines.push(createSeparator(widths, 'top'));
 
   // Header row (first row)
-  const headerCells = rows[0].children as TableCell[];
+  const headerCells = boundedRows[0].children as TableCell[];
   lines.push(createTableRow(headerCells, widths, extractCell));
 
   // Header separator
   lines.push(createSeparator(widths, 'middle'));
 
   // Data rows
-  for (let i = 1; i < rows.length; i++) {
-    const dataCells = rows[i].children as TableCell[];
+  for (const row of boundedRows.slice(1)) {
+    const dataCells = row.children as TableCell[];
     lines.push(createTableRow(dataCells, widths, extractCell));
   }
 
   // Bottom border
   lines.push(createSeparator(widths, 'bottom'));
 
+  if (rows.length > MAX_TABLE_ROWS || rows.some(row => row.children.length > MAX_TABLE_COLUMNS)) {
+    lines.push('[Table truncated for preview]');
+  }
   return lines.join('\n');
 };
 

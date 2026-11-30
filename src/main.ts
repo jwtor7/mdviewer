@@ -267,6 +267,7 @@ const openFile = async (filepath: string, targetWindow: BrowserWindow | null = m
     }
 
     const stats = await fsPromises.stat(filepath);
+    if (!stats.isFile()) throw new Error('Selected path is not a file.');
     if (stats.size > SECURITY_CONFIG.MAX_FILE_SIZE) {
       const maxSizeMB = SECURITY_CONFIG.MAX_FILE_SIZE / (1024 * 1024);
       dialog.showErrorBox(
@@ -697,6 +698,7 @@ ipcMain.handle(
 
       // Security: Check file size to prevent memory exhaustion
       const stats = await fsPromises.stat(filePath);
+      if (!stats.isFile()) throw new Error('Selected path is not a file.');
       if (stats.size > SECURITY_CONFIG.MAX_FILE_SIZE) {
         const maxSizeMB = SECURITY_CONFIG.MAX_FILE_SIZE / (1024 * 1024);
         throw new Error(`File exceeds maximum size of ${maxSizeMB}MB`);
@@ -835,6 +837,7 @@ ipcMain.handle(
 
         // Security: Check file size to prevent memory exhaustion
         const stats = await fsPromises.stat(resolvedImagePath);
+        if (!stats.isFile()) throw new Error('Image path is not a file.');
         if (stats.size > IMAGE_CONFIG.MAX_IMAGE_FILE_SIZE) {
           const maxSizeMB = IMAGE_CONFIG.MAX_IMAGE_FILE_SIZE / (1024 * 1024);
           throw new Error(`Image exceeds maximum size of ${maxSizeMB}MB`);
@@ -910,6 +913,7 @@ ipcMain.handle(
 
         // Security: Check source file size to prevent memory exhaustion
         const stats = await fsPromises.stat(resolvedImagePath);
+        if (!stats.isFile()) throw new Error('Image path is not a file.');
         if (stats.size > IMAGE_CONFIG.MAX_IMAGE_FILE_SIZE) {
           const maxSizeMB = IMAGE_CONFIG.MAX_IMAGE_FILE_SIZE / (1024 * 1024);
           throw new Error(`Image exceeds maximum size of ${maxSizeMB}MB`);

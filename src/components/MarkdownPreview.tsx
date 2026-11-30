@@ -43,6 +43,31 @@ type HighlightOptions = {
   currentMatchIndex: number;
 };
 
+const MAX_PREVIEW_IMAGES = 20;
+const MAX_INLINE_IMAGE_LENGTH = 1024 * 1024;
+const MAX_CACHED_IMAGES = 10;
+const MAX_SEARCH_HIGHLIGHTS = 500;
+
+const limitPreviewImages = () => (tree: HastNode): void => {
+  let imageCount = 0;
+  const visit = (node: HastNode): void => {
+    if (node.type === 'element' && node.tagName === 'img') {
+      imageCount++;
+      const src = node.properties?.src;
+      if (imageCount > MAX_PREVIEW_IMAGES ||
+          (typeof src === 'string' && src.startsWith('data:') && src.length > MAX_INLINE_IMAGE_LENGTH)) {
+        node.type = 'text';
+        node.value = '[Image omitted: preview limit]';
+        delete node.tagName;
+        delete node.properties;
+        delete node.children;
+      }
+    }
+    node.children?.forEach(visit);
+  };
+  visit(tree);
+};
+
 const createRehypeSearchHighlight = ({ searchTerm, caseSensitive, currentMatchIndex }: HighlightOptions) => {
   // Return an attacher (what unified expects as a plugin)
   return () => {
@@ -56,6 +81,7 @@ const createRehypeSearchHighlight = ({ searchTerm, caseSensitive, currentMatchIn
 
       const processNodes = (nodes: HastNode[], inCode: boolean): void => {
         for (let i = 0; i < nodes.length; i++) {
+          // eslint-disable-next-line security/detect-object-injection -- Numeric index bounded by this AST array; splice adjusts it below.
           const node = nodes[i];
 
           if (node.type === 'element') {
@@ -83,6 +109,7 @@ const createRehypeSearchHighlight = ({ searchTerm, caseSensitive, currentMatchIn
           let lastIndex = 0;
 
           while (index !== -1) {
+            if (globalIndex >= MAX_SEARCH_HIGHLIGHTS) break;
             if (index > lastIndex) {
               parts.push({ type: 'text', value: rawText.slice(lastIndex, index) });
             }
@@ -336,7 +363,13 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
           }
 
           // Decode URL to get actual filename (e.g. "my%20image.png" -> "my image.png")
-          const decodedSrc = decodeURIComponent(src);
+          let decodedSrc: string;
+          try {
+            decodedSrc = decodeURIComponent(src);
+          } catch {
+            setError(true);
+            return;
+          }
 
           // Check cache first (using the decoded source or original? usually original source string is the key)
           const cached = imageCache.current.get(src);
@@ -354,6 +387,10 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
           window.electronAPI?.readImageFile(decodedSrc, filePath)
             .then((result) => {
               if (result.success) {
+                if (imageCache.current.size >= MAX_CACHED_IMAGES) {
+                  const oldest = imageCache.current.keys().next().value;
+                  if (oldest) imageCache.current.delete(oldest);
+                }
                 imageCache.current.set(src, result.data.dataUri);
                 setDataUri(result.data.dataUri);
               } else {
@@ -788,7 +825,7 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeSanitize, customSchema], rehypeHighlight, rehypeSearchHighlight, rehypeSpeakingHighlight]}
+        rehypePlugins={[[rehypeSanitize, customSchema], limitPreviewImages, rehypeHighlight, rehypeSearchHighlight, rehypeSpeakingHighlight]}
         components={components}
       >
         {content}
