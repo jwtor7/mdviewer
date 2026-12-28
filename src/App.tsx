@@ -123,6 +123,7 @@ const App: React.FC = () => {
     // Integrate useSaveFile hook
     const { handleSave, saveDocument } = useSaveFile({
         activeDoc,
+        documents,
         updateExistingDocument,
         markDocumentSaved,
         showError,

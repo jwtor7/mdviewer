@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { RENDERER_SECURITY, IMAGE_CONFIG, SECURITY_CONFIG } from '../constants/index.js';
 import type { Document, DraggableDocument } from '../types/document.js';
 import { markdownImage } from '../utils/markdownImage.js';
@@ -81,6 +82,9 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
     showError,
   } = config;
 
+  const latest = useRef(config);
+  latest.current = config;
+
   // Track the current drag operation ID and Document ID
   const dragIdRef = useRef<string | null>(null);
   const draggedDocIdRef = useRef<string | null>(null);
@@ -141,27 +145,31 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
       e.clientY > window.innerHeight
     );
 
-    // Create new window if dragged outside, regardless of dropEffect
-    // The dropEffect check was preventing tab tear-off from working
-    if (isOutside) {
-      if (window.electronAPI && window.electronAPI.createWindowForTab) {
-        const result = await window.electronAPI.createWindowForTab({
-          filePath: doc.filePath,
-          content: doc.content
-        });
-        if (result.success) {
-          // Close the tab as we created a new window for it
-          closeTabOrWindow(doc.id);
-        } else {
-          showError(result.error || 'Failed to open a new window for the tab');
-        }
-      }
-    }
-
-    // Reset drag ID
     dragIdRef.current = null;
     draggedDocIdRef.current = null;
-  }, [closeTabOrWindow, showError]);
+    if (!isOutside || !window.electronAPI?.createWindowForTab) return;
+
+    try {
+      const result = await window.electronAPI.createWindowForTab({
+        filePath: doc.filePath, name: doc.name, content: doc.content,
+        dirty: !!doc.dirty, lastSavedContent: doc.lastSavedContent ?? doc.content,
+      });
+      if (!result.success) {
+        showError(result.error || 'Failed to open a new window for the tab');
+        return;
+      }
+      const current = latest.current;
+      if (current.documents.find(item => item.id === doc.id) !== doc) {
+        showError('The tab changed during transfer. Both copies were kept open.', 'info');
+        return;
+      }
+      // Remove the transferred document from the unload guard before closing its window.
+      flushSync(() => current.closeDocument(doc.id));
+      if (current.documents.length === 1) window.electronAPI.closeWindow?.();
+    } catch {
+      showError('Failed to move the tab to a new window');
+    }
+  }, [showError]);
 
   /**
    * Handle file drag over the app window

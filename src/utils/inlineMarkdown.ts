@@ -19,6 +19,8 @@ interface Run {
   // Styled ranges beginning at this run, outermost first.
   wrappers?: { start: number; end: number; count: number }[];
   ticks?: number;
+  emphasisStart?: number;
+  emphasisEnd?: number;
 }
 
 export interface EditRegion {
@@ -44,6 +46,12 @@ function textRuns(node: PreviewNode, source: string): Run[] {
   if (!inline.has(node.tagName ?? '')) return [];
   const parts = (node.children ?? []).flatMap(child => textRuns(child, source));
   if (parts.length && !node.children?.some(child => child.tagName === 'img')) {
+    if (node.tagName === 'strong' || node.tagName === 'em' || node.tagName === 'del') {
+      const first = parts[0];
+      const last = parts[parts.length - 1];
+      if (/^[*_~]+$/.test(source.slice(start, first.start))) first.emphasisStart = start;
+      if (/^[*_~]+$/.test(source.slice(last.end, end))) last.emphasisEnd = end;
+    }
     (parts[0].wrappers ??= []).unshift({ start, end, count: parts.length });
   }
   return parts;
@@ -193,6 +201,14 @@ function updateRuns(runs: (Run & { spellings: Spelling[] })[], value: string): v
       part.index += inserted.length - (to - from);
       return true;
     });
+    // The editor accepts literal text. Escape only newly inserted punctuation,
+    // leaving existing source spellings and inline code alone.
+    if (!run.ticks) {
+      for (const match of inserted.matchAll(/[\\[\]*_`~&<>]/g)) {
+        run.spellings.push({ index: from + match.index!, length: 1, raw: '\\' + match[0] });
+      }
+      run.spellings.sort((a, b) => a.index - b.index);
+    }
     run.text = run.text.slice(0, from) + inserted + run.text.slice(to);
     inserted = '';
   }
@@ -253,14 +269,31 @@ export function createInlineEdit(source: string, region: EditRegion): (value: st
         cursor = run.end + run.ticks;
         continue;
       }
-      result += source.slice(cursor, run.start);
+      let encoded = '';
       let from = 0;
       for (const part of run.spellings) {
-        result += encode(run.text.slice(from, part.index)) + part.raw;
+        encoded += encode(run.text.slice(from, part.index)) + part.raw;
         from = part.index + part.length;
       }
-      result += encode(run.text.slice(from));
-      cursor = run.end;
+      encoded += encode(run.text.slice(from));
+      // Markdown emphasis delimiters must touch a non-whitespace character.
+      const open = run.emphasisStart ?? run.start;
+      const close = run.emphasisEnd ?? run.end;
+      const leading = encoded.slice(0, encoded.length - encoded.trimStart().length);
+      const trailing = encoded.slice(encoded.trimEnd().length);
+      result += source.slice(cursor, open);
+      if (!encoded.trim() && run.emphasisStart != null && run.emphasisEnd != null) {
+        result += encoded;
+      } else {
+        if (open < run.start) {
+          result += leading + source.slice(open, run.start);
+          encoded = encoded.trimStart();
+        }
+        result += close > run.end
+          ? encoded.trimEnd() + source.slice(run.end, close) + trailing
+          : encoded;
+      }
+      cursor = close;
     }
     return replace(result + source.slice(cursor, end));
   };

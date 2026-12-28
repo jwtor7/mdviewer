@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { DEFAULT_DOCUMENT, RENDERER_SECURITY } from '../constants/index.js';
 import type { Document } from '../types/document.js';
 import type { FileOpenData } from '../types/electron.js';
@@ -15,6 +15,18 @@ export const useFileHandler = (
   onSave?: () => void,
   onNewFile?: () => void
 ): void => {
+  const pending = useRef<Document | null>(null);
+  useEffect(() => {
+    const expected = pending.current;
+    if (!expected) return;
+    const tab = documents.find(doc => doc.id === expected.id);
+    if (tab && tab.content === expected.content && tab.filePath === expected.filePath &&
+        tab.dirty === expected.dirty && tab.lastSavedContent === expected.lastSavedContent) {
+      pending.current = null;
+      window.electronAPI.acknowledgeTab();
+    }
+  }, [documents]);
+
   useEffect(() => {
     // Listen for file content from main process
     if (window.electronAPI) {
@@ -35,8 +47,9 @@ export const useFileHandler = (
           return;
         }
 
-        // Check if document with this path already exists
-        const existing = filePath ? findDocumentByPath(filePath) : undefined;
+        // A transferred draft carries its own baseline. Never reload it as disk content.
+        const transfer = isFileOpenData(value) ? value.transfer : undefined;
+        const existing = filePath && !transfer ? findDocumentByPath(filePath) : undefined;
         if (existing && filePath) {
           // Guard against overwriting unsaved changes
           if (existing.dirty && existing.content !== fileContent) {
@@ -61,29 +74,17 @@ export const useFileHandler = (
           updateExistingDocument(existing.id, { content: fileContent });
           setActiveTabId(existing.id);
         } else {
-          // Check if default untouched document exists
-          const defaultDoc = documents.find(d =>
-            d.id === 'default' &&
-            d.filePath === null &&
-            d.content === DEFAULT_DOCUMENT.content
-          );
-
-          if (defaultDoc && documents.length === 1) {
-            // Replace default document with the new file content
-            // Update in place instead of close+add to avoid creating a blank tab
-            updateExistingDocument('default', {
-              name: fileName,
-              content: fileContent,
-              filePath,
-            });
+          const tab = { name: fileName, content: fileContent, filePath, ...transfer };
+          const first = documents[0];
+          let id: string;
+          if (documents.length === 1 && first.id === 'default' && first.filePath === null &&
+              !first.dirty && first.content === DEFAULT_DOCUMENT.content) {
+            id = first.id;
+            updateExistingDocument(id, tab);
           } else {
-            // Add new document
-            addDocument({
-              name: fileName,
-              content: fileContent,
-              filePath,
-            });
+            id = addDocument(tab);
           }
+          if (transfer) pending.current = { id, ...tab };
         }
       });
 

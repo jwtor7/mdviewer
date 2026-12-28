@@ -60,6 +60,7 @@ Object.defineProperty(window, 'matchMedia', {
 // Mock Electron API (window.electronAPI)
 const mockElectronAPI = {
   // IPC event listeners (return cleanup functions)
+  acknowledgeTab: vi.fn(),
   onFileOpen: vi.fn(() => vi.fn()), // Returns cleanup function
   onFileNew: vi.fn(() => vi.fn()),
   onFileSave: vi.fn(() => vi.fn()),

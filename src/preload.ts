@@ -13,10 +13,16 @@ function registerNativeFiles(event: DragEvent | ClipboardEvent): void {
 window.addEventListener('drop', registerNativeFiles, true);
 window.addEventListener('paste', registerNativeFiles, true);
 
+let announcedReady = false;
 contextBridge.exposeInMainWorld('electronAPI', {
+  acknowledgeTab: () => ipcRenderer.send('tab-received'),
   onFileOpen: (callback: (data: FileOpenData) => void): (() => void) => {
     const subscription = (_: IpcRendererEvent, data: FileOpenData) => callback(data);
     ipcRenderer.on('file-open', subscription);
+    if (!announcedReady) {
+      announcedReady = true;
+      ipcRenderer.send('file-listener-ready');
+    }
     return () => ipcRenderer.removeListener('file-open', subscription);
   },
   onFileNew: (callback: () => void): (() => void) => {
@@ -89,7 +95,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.removeListener('file-changed', handler);
     };
   },
-  createWindowForTab: (data: { filePath: string | null; content: string }): Promise<{ success: true; data: void } | { success: false; error: string }> =>
+  createWindowForTab: (data): Promise<{ success: true; data: void } | { success: false; error: string }> =>
     ipcRenderer.invoke('create-window-for-tab', data),
   closeWindow: (): Promise<void> =>
     ipcRenderer.invoke('close-window'),

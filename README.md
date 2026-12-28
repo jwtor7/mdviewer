@@ -1,12 +1,16 @@
 # mdviewer
 
 [![Checks](https://github.com/jwtor7/mdviewer/actions/workflows/repo-hygiene.yml/badge.svg?branch=main)](https://github.com/jwtor7/mdviewer/actions/workflows/repo-hygiene.yml)
-![Version](https://img.shields.io/badge/version-6.0.0-blue.svg)
+![Version](https://img.shields.io/badge/version-6.0.1-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 mdviewer is a Markdown viewer and editor for macOS. Open a file to read it, copy a passage or grab text from an image. Switch to **Editable** to revise the formatted document in place, or use **Split** to see how your edits change the Markdown.
 
 [View modes](#view-modes) · [Copying](#copying-text-images-and-code) · [Editing](#editing-and-saving) · [Shortcuts](#keyboard-shortcuts) · [Installation](#installation) · [Changelog](./CHANGELOG.md)
+
+## What's new in 6.0.1
+
+Moving a tab to a new window preserves unsaved edits. If you keep typing while a save finishes, the tab stays open. Inline edits also preserve formatting around spaces and link labels as you type.
 
 ## What's new in 6.0.0
 
@@ -194,9 +198,9 @@ The Swift helper in [native/ImageText.swift](./native/ImageText.swift) reads a P
 
 ## Changelog
 
+- **v6.0.1** protects edits during saves, tab moves and narration, and preserves inline Markdown formatting.
 - **v6.0.0** adds a read-only Rendered view with image text selection and **Copy Image**, plus a separate Editable view with task and code editing and per-tab undo and redo.
 - **v5.7.21** restored missing text in Mermaid flowcharts, class diagrams, state diagrams and entity-relationship diagrams.
-- **v5.7.20** updated Electron to 39.8.10 and DOMPurify to 3.5.2.
 
 See the [full changelog](./CHANGELOG.md) for earlier releases.
 

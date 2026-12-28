@@ -539,14 +539,33 @@ ipcMain.handle(
       const safePath = selectedPath ? filePath : filePath ? path.basename(filePath) : null;
 
       const win = createWindow(appPreferences, openFile);
-      win.once('ready-to-show', () => {
-        const fileData: FileOpenData = {
-          filePath: safePath,
-          content,
-          name: safePath ? path.basename(safePath) : 'Untitled'
+      const contents = win.webContents;
+      const ipc = contents.ipc;
+      if (safePath && selectedPath) grantFile(contents, safePath, selectedPath);
+      const fileData: FileOpenData = {
+        filePath: safePath, content, name: safePath ? path.basename(safePath) : data.name,
+        transfer: { dirty: data.dirty, lastSavedContent: data.lastSavedContent },
+      };
+      // Only the new window can acknowledge this transfer. Keep the source on failure.
+      await new Promise<void>((resolve, reject) => {
+        const finish = (success: boolean) => {
+          clearTimeout(timer);
+          win.off('closed', failed);
+          ipc.off('file-listener-ready', send);
+          ipc.off('tab-received', received);
+          if (success) resolve();
+          else reject(new Error('Tab transfer failed. The original tab was kept open.'));
         };
-        if (safePath && selectedPath) grantFile(win.webContents, safePath, selectedPath);
-        win.webContents.send('file-open', fileData);
+        const failed = () => finish(false);
+        const received = (event: IpcMainEvent) => finish(event.senderFrame === contents.mainFrame);
+        const send = (event: IpcMainEvent) => {
+          if (event.senderFrame !== contents.mainFrame) return failed();
+          ipc.once('tab-received', received);
+          contents.send('file-open', fileData);
+        };
+        const timer = setTimeout(failed, 15000);
+        win.once('closed', failed);
+        ipc.once('file-listener-ready', send);
       });
     }
   )

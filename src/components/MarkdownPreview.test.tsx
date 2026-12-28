@@ -46,3 +46,46 @@ describe('MarkdownPreview reading anchor', () => {
     expect(first).toBeInTheDocument();
   });
 });
+
+describe('Inline editing', () => {
+  function Editor({ initial, speaking = false }: { initial: string; speaking?: boolean }) {
+    const [content, setContent] = React.useState(initial);
+    return <>
+      <MarkdownPreview content={content} onContentChange={setContent}
+        speakingOffsetStart={speaking ? 0 : null} speakingOffsetEnd={speaking ? 14 : null} />
+      <output>{content}</output>
+    </>;
+  }
+
+  it('keeps the original edit offsets when narration advances between keystrokes', () => {
+    const initial = 'One paragraph.\n\nSecond paragraph.';
+    const view = render(<Editor initial={initial} />);
+    const field = screen.getAllByRole('textbox')[0];
+    fireEvent.focus(field);
+    field.textContent = 'One changed paragraph.';
+    fireEvent.input(field);
+    view.rerender(<Editor initial={initial} speaking />);
+    expect(field.textContent).toBe('One changed paragraph.');
+    field.textContent = 'One changed paragraph again.';
+    fireEvent.input(field);
+    expect(screen.getByRole('status').textContent).toBe('One changed paragraph again.\n\nSecond paragraph.');
+  });
+
+  it.each([
+    ['**bold**', 'bold ', '**bold** ', 'strong', 'bold'],
+    ['*emphasis*', ' emphasis', ' *emphasis*', 'em', 'emphasis'],
+    ['[a link](https://example.org)', 'a ]link', '[a \\]link](https://example.org)', 'a', 'a ]link'],
+    ['Text', 'Text &copy; *literal*', 'Text \\&copy; \\*literal\\*', 'p', 'Text &copy; *literal*'],
+    ['A &amp; B', 'A & B [x]', 'A &amp; B \\[x\\]', 'p', 'A & B [x]'],
+  ])('round-trips edits to %s through the Markdown renderer', (initial, text, source, selector, visible) => {
+    const { container } = render(<Editor initial={initial} />);
+    const field = screen.getByRole('textbox');
+    fireEvent.focus(field);
+    field.textContent = text;
+    fireEvent.input(field);
+    fireEvent.blur(field);
+    expect(screen.getByRole('status').textContent).toBe(source);
+    expect(container.querySelector(selector)?.textContent).toBe(visible);
+    if (selector === 'a') expect(container.querySelector('a')).toHaveAttribute('href', 'https://example.org');
+  });
+});

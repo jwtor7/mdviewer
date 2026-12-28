@@ -12,7 +12,7 @@
  */
 
 import { z } from 'zod';
-import { IMAGE_CONFIG } from '../constants/index.js';
+import { IMAGE_CONFIG, SECURITY_CONFIG } from '../constants/index.js';
 
 export const ImageSnapshotSchema = z.instanceof(Uint8Array)
   .refine(bytes => bytes.byteLength <= IMAGE_CONFIG.OCR_MAX_EDGE ** 2 * 5);
@@ -83,6 +83,9 @@ export type ExportPdfDataInput = z.infer<typeof ExportPdfDataSchema>;
  * Validates filePath and content for creating new windows from dragged tabs.
  */
 export const CreateWindowForTabDataSchema = z.object({
+  name: z.string(),
+  dirty: z.boolean(),
+  lastSavedContent: z.string().max(SECURITY_CONFIG.MAX_CONTENT_SIZE),
   filePath: z.string().nullable(),
   content: z.string(),
 });

@@ -98,7 +98,8 @@ export function useInlineEditing(content: string, change?: Change) {
       },
       onInput: (event: React.FormEvent<HTMLElement>) => {
         const element = event.currentTarget;
-        const session = active.current?.element === element && active.current.region === region
+        // Highlight changes rebuild regions against the frozen source. Keep the original offsets.
+        const session = active.current?.element === element
           ? active.current : begin(element);
         session.touched = true;
         const next = session.apply(readInlineText(element));
@@ -114,10 +115,10 @@ export function useInlineEditing(content: string, change?: Change) {
         active.current = null;
         // Reparse before focus moves to another block. Its offsets can have
         // shifted by the entire length of the preceding edit.
+        // Even changed source can parse to the same text (e.g. a trailing
+        // space after bold). Restore markup removed from the live DOM.
+        if (session.touched) redrawField();
         if (session.latest !== session.source) flushSync(refresh);
-        // Replacing and retyping identical text can remove markup from the
-        // live field without changing Markdown. Rebuild just that field.
-        else if (session.touched) redrawField();
       },
     };
   }, [editable]);

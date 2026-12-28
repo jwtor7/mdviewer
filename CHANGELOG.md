@@ -5,6 +5,14 @@ All notable changes to mdviewer are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.0.1] - 2026-12-28
+
+### Fixed
+- Typing while Read Aloud moves to the next passage no longer duplicates part of a paragraph.
+- In Editable and Split, spaces at the edges of bold or italic text preserve the formatting. You can type a closing bracket in a link label or a literal character reference such as `&copy;` without changing its meaning.
+- Dragging a tab into a new window preserves unsaved changes and the last saved text. The original tab stays open until the new window confirms receipt. If you keep editing during the move, both copies stay open.
+- If you edit a tab while saving it on close, the tab stays open with the newer edits marked as unsaved.
+
 ## [6.0.0] - 2026-12-28
 
 ### Added

@@ -5,12 +5,13 @@
  * Handles the save dialog, document updates, and dirty flag management.
  */
 
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import type { Document } from '../types/document';
 
 export interface UseSaveFileProps {
   activeDoc: Document;
+  documents: Document[];
   updateExistingDocument: (id: string, updates: Partial<Document>) => void;
   markDocumentSaved: (id: string, saved?: string) => void;
   showError: (message: string, type?: 'error' | 'info') => void;
@@ -23,10 +24,13 @@ export interface UseSaveFileReturn {
 
 export const useSaveFile = ({
   activeDoc,
+  documents,
   updateExistingDocument,
   markDocumentSaved,
   showError,
 }: UseSaveFileProps): UseSaveFileReturn => {
+  const latest = useRef(documents);
+  latest.current = documents;
   const saveDocument = useCallback(async (doc: Document): Promise<boolean> => {
     if (!window.electronAPI?.saveFile) {
       showError('Save functionality not available');
@@ -65,7 +69,9 @@ export const useSaveFile = ({
 
         // Install the saved baseline before a pending close retries unload.
         flushSync(() => markDocumentSaved(doc.id, doc.content));
-        return true;
+        // A successful write only permits closing the revision that was written.
+        const current = latest.current.find(item => item.id === doc.id);
+        return current?.content === doc.content && !current.dirty;
       } else {
         if (result.error !== 'Cancelled') {
           showError(result.error || 'Failed to save file');

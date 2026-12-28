@@ -1,3 +1,5 @@
+import type { CreateWindowForTabDataInput } from './ipc-schemas';
+
 export interface ImageTextLine {
   text: string;
   x: number;
@@ -10,6 +12,7 @@ export interface FileOpenData {
   filePath: string | null;
   content: string;
   name: string;
+  transfer?: Pick<CreateWindowForTabDataInput, 'dirty' | 'lastSavedContent'>;
   isConverted?: boolean;
   originalFormat?: string;
 }
@@ -53,7 +56,7 @@ export type IPCMessage =
   /** Sent when a file should be opened in the renderer */
   | { channel: 'file-open'; data: FileOpenData }
   /** Request to create a new window for a tab that was dragged out */
-  | { channel: 'create-window-for-tab'; data: { filePath: string | null; content: string } }
+  | { channel: 'create-window-for-tab'; data: CreateWindowForTabDataInput }
   /** Request to close the current window */
   | { channel: 'close-window'; data: void }
   | { channel: 'document-history'; data: 'undo' | 'redo' }
@@ -106,6 +109,7 @@ export type IPCMessage =
   | { channel: 'tts:engine-changed'; data: TTSEngineStatusData };
 
 export interface ElectronAPI {
+  acknowledgeTab: () => void;
   onFileOpen: (callback: (data: FileOpenData) => void) => () => void;
   onFileNew: (callback: () => void) => () => void;
   onDocumentHistory: (callback: (action: 'undo' | 'redo') => void) => () => void;
@@ -118,7 +122,7 @@ export interface ElectronAPI {
   unwatchFile: (filePath: string) => void;
   onFileChanged: (callback: (data: { filePath: string }) => void) => () => void;
   onRequestUnsavedDocs: (callback: () => string[]) => () => void;
-  createWindowForTab: (data: { filePath: string | null; content: string }) => Promise<IPCResult<void>>;
+  createWindowForTab: (data: CreateWindowForTabDataInput) => Promise<IPCResult<void>>;
   closeWindow: () => Promise<void>;
   openExternalUrl: (url: string) => Promise<IPCResult<void>>;
   exportPDF: (data: PDFExportData) => Promise<IPCResult<{ filePath?: string }>>;

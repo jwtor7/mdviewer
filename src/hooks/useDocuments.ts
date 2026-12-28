@@ -112,6 +112,8 @@ export const useDocuments = (): UseDocumentsReturn => {
       name: doc.name || 'Untitled',
       content: doc.content || '',
       filePath: doc.filePath || null,
+      dirty: doc.dirty,
+      lastSavedContent: doc.lastSavedContent,
     };
     setDocuments(prev => [...prev, newDoc]);
     setActiveTabId(newDoc.id);
@@ -123,7 +125,7 @@ export const useDocuments = (): UseDocumentsReturn => {
     if (updates.content !== undefined) {
       historyRef.current.delete(id);
       lastUpdateRef.current.delete(id);
-      updates = { ...updates, lastSavedContent: updates.content, dirty: false };
+      updates = { ...updates, lastSavedContent: updates.lastSavedContent ?? updates.content, dirty: updates.dirty ?? false };
     }
     setDocuments(prev => prev.map(doc =>
       doc.id === id ? { ...doc, ...updates } : doc
