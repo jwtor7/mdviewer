@@ -5,6 +5,12 @@ All notable changes to mdviewer are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.7.20] - 2026-12-28
+
+### Security
+- Updated Electron from 39.2.3 to 39.8.10, which fixes the published advisories covered by the 39.x line, including context isolation bypasses and use-after-free crashes. Advisories fixed only in Electron 41 and 42 remain open until a major upgrade.
+- Updated DOMPurify from 3.4.17 to 3.5.2 for GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j. Both affect the `SAFE_FOR_TEMPLATES` option, which mdviewer does not use.
+
 ## 2026-11-30 — 5.7.19
 
 ### Security

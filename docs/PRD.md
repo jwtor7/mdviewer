@@ -1652,7 +1652,7 @@ npm run test:ui       # Launch Vitest UI
 **Core Framework:**
 ```json
 {
-  "electron": "39.2.3",
+  "electron": "39.8.10",
   "react": "19.2.0",
   "react-dom": "19.2.0"
 }
@@ -1742,7 +1742,7 @@ npm run test:ui       # Launch Vitest UI
 
 **Why these specific versions?**
 
-- **Electron 39.2.3:** Latest stable, security patches
+- **Electron 39.8.10:** Security patches
 - **React 19.2.0:** Modern hooks, concurrent features
 - **TypeScript 5.9.3:** Latest stable, improved type inference
 - **Vite 6.4.1:** Fast HMR, ES modules support

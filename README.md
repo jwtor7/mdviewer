@@ -3,9 +3,9 @@
 <div align="center">
 
 ![Build Status](https://img.shields.io/badge/build-passing-brightgreen)
-![Version](https://img.shields.io/badge/version-5.7.19-blue.svg)
+![Version](https://img.shields.io/badge/version-5.7.20-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![Electron](https://img.shields.io/badge/electron-39.2.3-blueviolet)
+![Electron](https://img.shields.io/badge/electron-39.8.10-blueviolet)
 ![React](https://img.shields.io/badge/react-19.2.0-61dafb)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-blue)
 ![Tests](https://img.shields.io/badge/tests-604%20passing-brightgreen)
@@ -221,9 +221,9 @@ src/
 
 Recent releases below. Full history in [CHANGELOG.md](./CHANGELOG.md).
 
-- **v5.7.3** — Kokoro temporary audio creation and cleanup now resist symlink and directory replacement attacks, with private session directories and filesystem regression tests
-- **v5.7.2** — Added a generated `openwiki/` reference wiki (architecture, IPC/preload, file handling, read-aloud, security, testing/operations); start at `openwiki/quickstart.md`
-- **v5.7.1** — External file opens no longer leave mdviewer frontmost on macOS. Launch Services opens now defocus before routing, covering already-open files, existing windows, no-window opens, and cold launches
+- **v5.7.20** — Updated Electron to 39.8.10 and DOMPurify to 3.5.2 for published security advisories
+- **v5.7.19** — Fixed 15 Aikido security findings: file access is limited to files you select, Mermaid diagrams are sanitized, preview sizes are bounded, and vulnerable dependencies are updated. Builds now run on Node 26
+- **v5.7.4** — Updated Vite to 6.4.6 to fix a development server advisory
 
 ## Contributing
 
