@@ -137,6 +137,8 @@ const MermaidDiagram = memo(({ chart, theme }: MermaidDiagramProps) => {
       startOnLoad: false,
       securityLevel: 'strict',
       theme: 'base',
+      // Root-level: keeps labels as SVG text. HTML labels are removed by the sanitizer below.
+      htmlLabels: false,
       themeVariables: {
         // Light default node fills so text is readable even without style overrides
         primaryColor: dark ? '#4c566a' : '#e2e8f0',
@@ -158,7 +160,6 @@ const MermaidDiagram = memo(({ chart, theme }: MermaidDiagramProps) => {
         rankSpacing: 60,
         padding: 20,
         useMaxWidth: false,
-        htmlLabels: false,
       },
     });
 

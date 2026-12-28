@@ -5,6 +5,11 @@ All notable changes to mdviewer are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.7.21] - 2026-12-28
+
+### Fixed
+- Restored missing text in Mermaid flowchart, class, state and entity-relationship diagrams. Since 5.7.19, Mermaid had been producing HTML labels, which the diagram sanitizer removes. Labels are now drawn as SVG text through Mermaid's top-level `htmlLabels` setting.
+
 ## [5.7.20] - 2026-12-28
 
 ### Security

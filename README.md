@@ -3,7 +3,7 @@
 <div align="center">
 
 ![Build Status](https://img.shields.io/badge/build-passing-brightgreen)
-![Version](https://img.shields.io/badge/version-5.7.20-blue.svg)
+![Version](https://img.shields.io/badge/version-5.7.21-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Electron](https://img.shields.io/badge/electron-39.8.10-blueviolet)
 ![React](https://img.shields.io/badge/react-19.2.0-61dafb)
@@ -221,9 +221,9 @@ src/
 
 Recent releases below. Full history in [CHANGELOG.md](./CHANGELOG.md).
 
+- **v5.7.21** — Restored missing text in Mermaid flowchart, class, state and entity-relationship diagrams
 - **v5.7.20** — Updated Electron to 39.8.10 and DOMPurify to 3.5.2 for published security advisories
 - **v5.7.19** — Fixed 15 Aikido security findings: file access is limited to files you select, Mermaid diagrams are sanitized, preview sizes are bounded, and vulnerable dependencies are updated. Builds now run on Node 26
-- **v5.7.4** — Updated Vite to 6.4.6 to fix a development server advisory
 
 ## Contributing
 
