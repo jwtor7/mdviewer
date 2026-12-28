@@ -133,7 +133,7 @@ npm start
 
 `npm install` runs `scripts/setup-venv.sh` via `postinstall` to create a Python venv at `.venv/` and install `markitdown[all]`. It uses `uv` if available, otherwise falls back to `python -m venv` + pip. Recreate with `npm run setup:venv` if the venv gets stale.
 
-**Requirements**: macOS, Node 20+ (the repo is Volta-pinned to 20.19.5), and either [`uv`](https://docs.astral.sh/uv/) (recommended) or Python 3.10+.
+**Requirements**: macOS, Node 26 (the repo is Volta-pinned to 26.13.0), and either [`uv`](https://docs.astral.sh/uv/) (recommended) or Python 3.10+.
 
 ### Build & Install the Production App
 

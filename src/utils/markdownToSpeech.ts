@@ -99,6 +99,7 @@ const renderTableAsProse = (rows: TableRow[]): string => {
     const cells = row.children as TableCell[];
     const pairs = cells.map((cell, colIndex) => {
       const value = normalizeWhitespace(extractInlineText(cell.children as PhrasingContent[]));
+      // eslint-disable-next-line security/detect-object-injection -- Numeric column index supplied by Array.map, with a missing-header fallback.
       const label = headers[colIndex] ?? `Column ${colIndex + 1}`;
       return `${label} is ${value}`;
     }).filter(pair => !/is\s*$/.test(pair));

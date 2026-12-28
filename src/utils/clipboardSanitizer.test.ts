@@ -287,17 +287,17 @@ describe('sanitizeHtmlForClipboard', () => {
   });
 
   it('handles null input gracefully', () => {
-    const result = sanitizeHtmlForClipboard(null as any);
+    const result = sanitizeHtmlForClipboard(null);
     expect(result).toBe('');
   });
 
   it('handles undefined input gracefully', () => {
-    const result = sanitizeHtmlForClipboard(undefined as any);
+    const result = sanitizeHtmlForClipboard(undefined);
     expect(result).toBe('');
   });
 
   it('handles non-string input', () => {
-    const result = sanitizeHtmlForClipboard(123 as any);
+    const result = sanitizeHtmlForClipboard(123);
     expect(result).toBe('');
   });
 
@@ -373,17 +373,17 @@ describe('sanitizeTextForClipboard', () => {
   });
 
   it('handles null input', () => {
-    const result = sanitizeTextForClipboard(null as any);
+    const result = sanitizeTextForClipboard(null);
     expect(result).toBe('');
   });
 
   it('handles undefined input', () => {
-    const result = sanitizeTextForClipboard(undefined as any);
+    const result = sanitizeTextForClipboard(undefined);
     expect(result).toBe('');
   });
 
   it('handles non-string input', () => {
-    const result = sanitizeTextForClipboard(123 as any);
+    const result = sanitizeTextForClipboard(123);
     expect(result).toBe('');
   });
 

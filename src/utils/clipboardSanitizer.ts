@@ -42,7 +42,7 @@ const ALLOWED_ELEMENTS = new Set([
  * Allowlist of safe attributes for clipboard content.
  * Event handlers (onclick, onerror, etc.) are explicitly NOT included.
  */
-const ALLOWED_ATTRIBUTES: Record<string, Set<string>> = {
+const ALLOWED_ATTRIBUTES = new Map<string, Set<string>>(Object.entries({
   // Global attributes allowed on any element
   '*': new Set([
     'class', 'id', 'title', 'lang', 'dir', 'translate',
@@ -65,7 +65,7 @@ const ALLOWED_ATTRIBUTES: Record<string, Set<string>> = {
   'dfn': new Set(['title']),
   'bdo': new Set(['dir']),
   'table': new Set(['border']),
-};
+}));
 
 /**
  * Dangerous protocols that must be blocked in href/src attributes.
@@ -115,8 +115,8 @@ const sanitizeElement = (element: Element): void => {
   }
 
   // Get allowed attributes for this element
-  const globalAllowed = ALLOWED_ATTRIBUTES['*'] || new Set();
-  const elementAllowed = ALLOWED_ATTRIBUTES[tagName] || new Set();
+  const globalAllowed = ALLOWED_ATTRIBUTES.get('*') || new Set();
+  const elementAllowed = ALLOWED_ATTRIBUTES.get(tagName) || new Set();
   const allAllowed = new Set([...globalAllowed, ...elementAllowed]);
 
   // Remove disallowed attributes
@@ -187,7 +187,7 @@ const sanitizeElement = (element: Element): void => {
  * @param html - The HTML string to sanitize
  * @returns Sanitized HTML string safe for clipboard
  */
-export const sanitizeHtmlForClipboard = (html: string): string => {
+export const sanitizeHtmlForClipboard = (html: unknown): string => {
   if (!html || typeof html !== 'string') {
     return '';
   }
@@ -264,7 +264,7 @@ export const sanitizeHtmlForClipboard = (html: string): string => {
  * @param text - The text to sanitize
  * @returns Sanitized plain text
  */
-export const sanitizeTextForClipboard = (text: string): string => {
+export const sanitizeTextForClipboard = (text: unknown): string => {
   if (!text || typeof text !== 'string') {
     return '';
   }

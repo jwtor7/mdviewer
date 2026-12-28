@@ -50,6 +50,7 @@ function notifyChange(resolved: string): void {
  */
 function createWatcher(resolved: string, windows: Set<BrowserWindow>): void {
   try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- watchFile resolves and validates this path with isPathSafe before creating a watcher.
     const watcher = fs.watch(resolved, { persistent: false }, (eventType) => {
       // Handle both 'change' and 'rename' events.
       // macOS editors often use atomic saves (write temp + rename),

@@ -55,7 +55,7 @@ export const useTextFormatting = (
 
         // Find the end of the line
         let lineEnd = end;
-        while (lineEnd < content.length && content[lineEnd] !== '\n') {
+        while (lineEnd < content.length && content.charAt(lineEnd) !== '\n') {
           lineEnd++;
         }
 

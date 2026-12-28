@@ -69,11 +69,11 @@ npm run test:ui        # vitest --ui (browser interface)
 
 ### Node Toolchain (Volta-Pinned)
 
-**This repo is pinned to Node 20.19.5 / npm 10.8.2 via the `volta` field in `package.json`.** Do not unpin without verifying `npm run make` still completes.
+**This repo is pinned to Node 26.13.0 / npm 10.8.2 via the `volta` field in `package.json`.** Do not change the pin without verifying `npm run make` still completes.
 
-`@electron/packager` hangs indefinitely under Node 26 / npm 11 while extracting the Electron runtime template ZIP. The hang surfaces as the listr task "Copying files" sitting forever with no error. Under Node 20 LTS the same source tree builds cleanly in ~30–60s.
+Packaging on Node 26 depends on the `extract-zip` → `yauzl` 3.4.0 override in `package.json`. With the older `yauzl`, `@electron/packager` stalls while extracting the Electron runtime ZIP. `npm run test:packaging` covers this.
 
-If `node -v` reports a version other than 20.19.5, Volta is either not installed or not on PATH. Install Volta (`curl https://get.volta.sh | bash`) before debugging any build hang.
+If `node -v` reports a version other than 26.13.0, Volta is either not installed or not on PATH.
 
 ### Code Signing & TCC
 

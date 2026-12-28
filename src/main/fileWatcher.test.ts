@@ -40,6 +40,7 @@ describe('fileWatcher.isFileWatched', () => {
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mdviewer-fw-'));
     mdFile = path.join(tmpDir, 'note.md');
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test-owned filename within the private mkdtemp directory.
     fs.writeFileSync(mdFile, '# hello');
   });
 
@@ -80,6 +81,7 @@ describe('fileWatcher.isFileWatched', () => {
 
   it('rejects disallowed extensions (no watcher created)', () => {
     const exeFile = path.join(tmpDir, 'malicious.exe');
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test-owned filename within the private mkdtemp directory.
     fs.writeFileSync(exeFile, 'MZ');
     const win = makeFakeWindow() as unknown as Parameters<typeof watchFile>[1];
     watchFile(exeFile, win);

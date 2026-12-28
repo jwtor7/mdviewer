@@ -38,10 +38,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 5.7.19 — Restrict file reveals and image destinations to selected document paths. Aikido issue 51863926.
 
+Each issue received one patch increment in this batch. Only 5.7.19 is the resulting build; intermediate versions were not separate releases.
+
 ## [5.7.4] - 2026-11-21
 
 ### Security
 - Updated Vite to 6.4.6 to fix GHSA-p4f5-76q4-ffq7 (AIKIDO-2026-137384), which could allow code execution and file exposure when a development server was explicitly exposed to the network. The packaged app does not run the Vite development server.
+
+## 2026-10-30 — 5.7.3 maintenance rebuild
+
+### Fixed
+- Fixed production packaging stopping silently on Node 26 during Electron ZIP extraction; added a compressed-archive regression test.
+- Restored clean application typechecks, including the bundled changelog import used by the main process.
+- Removed unused code and tightened clipboard, IPC, and test types while preserving existing app behavior.
+
+### Changed
+- Lint checks now cover every source directory and reject warnings. Reviewed numeric array indexing and validated filesystem operations have narrowly documented exceptions.
+- Rebuilt the current 5.7.3 application with the existing Node 26 and Vite updates; the application version is unchanged.
 
 ## [5.7.3] - 2026-10-02
 

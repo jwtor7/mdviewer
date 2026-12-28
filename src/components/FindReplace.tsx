@@ -137,6 +137,7 @@ const FindReplace: React.FC<FindReplaceProps> = ({
   // Scroll to current match and sync highlight layer
   useEffect(() => {
     if (currentMatchIndex >= 0 && matches.length > 0 && textareaRef.current) {
+      // eslint-disable-next-line security/detect-object-injection -- Numeric match index maintained by the search navigation state.
       const match = matches[currentMatchIndex];
       const textarea = textareaRef.current;
 
@@ -177,6 +178,7 @@ const FindReplace: React.FC<FindReplaceProps> = ({
     if (viewMode !== 'raw' && viewMode !== 'split') return;
     if (currentMatchIndex < 0 || matches.length === 0 || !textareaRef.current) return;
 
+    // eslint-disable-next-line security/detect-object-injection -- Numeric match index maintained by the search navigation state.
     const match = matches[currentMatchIndex];
     const textarea = textareaRef.current;
 
@@ -209,6 +211,7 @@ const FindReplace: React.FC<FindReplaceProps> = ({
     // Build the final content with all replacements
     let newContent = content;
     for (let i = matches.length - 1; i >= 0; i--) {
+      // eslint-disable-next-line security/detect-object-injection -- Numeric loop index bounded by the matches array length.
       const match = matches[i];
       newContent = newContent.substring(0, match.start) + replaceText + newContent.substring(match.end);
     }

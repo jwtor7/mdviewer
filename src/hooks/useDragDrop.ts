@@ -4,7 +4,6 @@ import type { Document, DraggableDocument } from '../types/document.js';
 import { markdownImage } from '../utils/markdownImage.js';
 
 const CONVERTIBLE_EXTENSIONS: readonly string[] = SECURITY_CONFIG.CONVERTIBLE_EXTENSIONS as unknown as readonly string[];
-const ALL_OPENABLE_EXTENSIONS = ['.md', '.markdown', ...CONVERTIBLE_EXTENSIONS];
 
 /**
  * Configuration for the drag-drop hook

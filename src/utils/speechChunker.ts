@@ -144,6 +144,7 @@ const renderTableAsProse = (rows: TableRow[]): string => {
     const pairs = cells
       .map((cell, colIndex) => {
         const value = normalizeWhitespace(inlineText(cell.children as PhrasingContent[]));
+        // eslint-disable-next-line security/detect-object-injection -- Numeric column index supplied by Array.map, with a missing-header fallback.
         const label = headers[colIndex] ?? `Column ${colIndex + 1}`;
         return `${label} is ${value}`;
       })
@@ -213,7 +214,7 @@ const renderBlock = (node: Content): { text: string; kind: SpeechChunkKind } | n
   }
 };
 
-const SENTENCE_BOUNDARY = /(?<=[.!?])(?=\s+[A-Z"(\[])/g;
+const SENTENCE_BOUNDARY = /(?<=[.!?])(?=\s+[A-Z"([])/g;
 
 // Known abbreviations that end in a period but should NOT terminate a sentence.
 // Checked against the trailing word of each candidate sentence.
@@ -338,6 +339,7 @@ export const findChunkIndexAtOffset = (chunks: SpeechChunk[], offset: number): n
   if (offset >= chunks[chunks.length - 1].sourceEnd) return chunks.length - 1;
 
   for (let i = 0; i < chunks.length; i += 1) {
+    // eslint-disable-next-line security/detect-object-injection -- Numeric loop index bounded by chunks.length.
     const chunk = chunks[i];
     if (offset >= chunk.sourceStart && offset <= chunk.sourceEnd) return i;
     if (i < chunks.length - 1 && offset < chunks[i + 1].sourceStart) return i + 1;

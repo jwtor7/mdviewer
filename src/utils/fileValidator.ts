@@ -48,7 +48,7 @@ const isValidContinuationByte = (byte: number): boolean => {
 const isValidUtf8 = (buffer: Buffer): boolean => {
   let i = 0;
   while (i < buffer.length) {
-    const byte = buffer[i];
+    const byte = buffer.readUInt8(i);
 
     // ASCII (0x00-0x7F) - single byte character
     if (byte <= 0x7f) {
@@ -154,7 +154,7 @@ const isBinaryContent = (content: string): boolean => {
     // Control characters are 0x00-0x1F and 0x7F
     if ((charCode <= 0x1f || charCode === 0x7f)) {
       // Skip allowed control characters
-      const char = content[i];
+      const char = content.charAt(i);
       if (!allowedChars.includes(char)) {
         controlCharCount++;
       }

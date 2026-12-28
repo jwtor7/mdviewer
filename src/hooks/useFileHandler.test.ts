@@ -11,6 +11,7 @@ import { renderHook, act } from '@testing-library/react';
 import { useFileHandler } from './useFileHandler';
 import { RENDERER_SECURITY, DEFAULT_DOCUMENT } from '../constants/index';
 import type { Document } from '../types/document';
+import type { FileOpenData } from '../types/electron';
 import { mockElectronAPI } from '../test/setup';
 
 describe('useFileHandler', () => {
@@ -209,10 +210,10 @@ describe('useFileHandler', () => {
   describe('file content validation', () => {
     it('should reject content exceeding MAX_CONTENT_LENGTH', () => {
       const oversizedContent = 'x'.repeat(RENDERER_SECURITY.MAX_CONTENT_LENGTH + 1);
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -246,10 +247,10 @@ describe('useFileHandler', () => {
 
     it('should accept content at MAX_CONTENT_LENGTH boundary', () => {
       const maxContent = 'x'.repeat(RENDERER_SECURITY.MAX_CONTENT_LENGTH);
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -297,10 +298,10 @@ describe('useFileHandler', () => {
     });
 
     it('should accept normal-sized content', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -354,10 +355,10 @@ describe('useFileHandler', () => {
 
   describe('duplicate detection', () => {
     it('should update existing document when file with same path opened', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -400,10 +401,10 @@ describe('useFileHandler', () => {
     });
 
     it('should find document by exact path match', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -435,10 +436,10 @@ describe('useFileHandler', () => {
     });
 
     it('should not search by path when filePath is null', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -493,10 +494,10 @@ describe('useFileHandler', () => {
 
   describe('dirty reload confirmation', () => {
     it('should not show confirm when on-disk content matches lastSavedContent', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -545,10 +546,10 @@ describe('useFileHandler', () => {
     });
 
     it('should show confirm when disk content diverges from both content and lastSavedContent', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -593,10 +594,10 @@ describe('useFileHandler', () => {
     });
 
     it('should not show confirm when document is not dirty', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -650,10 +651,10 @@ describe('useFileHandler', () => {
 
   describe('default document replacement', () => {
     it('should replace default untouched document when it is the only document', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -699,10 +700,10 @@ describe('useFileHandler', () => {
     });
 
     it('should not replace default document when it has been modified', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -744,10 +745,10 @@ describe('useFileHandler', () => {
     });
 
     it('should not replace default document when there are multiple documents', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -801,10 +802,10 @@ describe('useFileHandler', () => {
 
   describe('new tab creation', () => {
     it('should create new document when file not found and default not replaceable', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -861,10 +862,10 @@ describe('useFileHandler', () => {
 
   describe('file path handling', () => {
     it('should extract filePath from FileOpenData object', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -904,10 +905,10 @@ describe('useFileHandler', () => {
     });
 
     it('should handle null filePath for unsaved documents', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -953,10 +954,10 @@ describe('useFileHandler', () => {
 
   describe('error handling', () => {
     it('should handle legacy string-only file data format', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -994,10 +995,10 @@ describe('useFileHandler', () => {
     });
 
     it('should handle FileOpenData with missing optional fields', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -1268,10 +1269,10 @@ describe('useFileHandler', () => {
 
   describe('edge cases and integration', () => {
     it('should handle empty file content', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }
@@ -1308,10 +1309,10 @@ describe('useFileHandler', () => {
     });
 
     it('should handle file with special characters in name', () => {
-      let fileOpenCallback: ((value: any) => void) | null = null;
+      let fileOpenCallback: ((value: FileOpenData | string) => void) | null = null;
 
       (mockElectronAPI.onFileOpen as ReturnType<typeof vi.fn>).mockImplementation(
-        (cb: (value: any) => void) => {
+        (cb: (value: FileOpenData | string) => void) => {
           fileOpenCallback = cb;
           return vi.fn();
         }

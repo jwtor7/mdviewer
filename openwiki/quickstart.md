@@ -33,7 +33,7 @@ npm run lint         # eslint src/**/*.{ts,tsx}
 npm run make         # premake runs tests first, then builds distributables
 ```
 
-**Prerequisites:** Node 20.19.5 / npm 10.8.2 (Volta-pinned in `package.json`), Python 3.10+ or `uv` for markitdown.
+**Prerequisites:** Node 26.13.0 / npm 10.8.2 (Volta-pinned in `package.json`), Python 3.10+ or `uv` for markitdown.
 
 > ⚠️ Dev mode does **not** register macOS file associations. Use `Cmd+O` or drag-and-drop to open files in dev. For real Launch Services routing, build with `npm run make` and install the `.app`.
 
@@ -117,5 +117,5 @@ src/
 - **ESM imports in main-process code use `.js` extension** at the import site (the build emits ESM). Do not strip these.
 - **Every IPC channel is Zod-validated** in the main process. Schemas live in `src/types/ipc-schemas.ts`. When touching IPC, also check `src/types/electron.d.ts`.
 - **`DEFAULT_DOCUMENT`** in `src/constants/defaultContent.ts` ships as the test/sample doc — update it when roadmap/changelog changes.
-- **Node is Volta-pinned to 20.19.5.** Do not unpin without verifying `npm run make` still works. `@electron/packager` hangs under Node 26/npm 11.
+- **Node is Volta-pinned to 26.13.0.** Do not change the pin without verifying `npm run make` still works. Packaging on Node 26 needs the `yauzl` override in `package.json`.
 - **Code signing** requires the `afterComplete` hook in `forge.config.js` that runs `codesign --force --deep --sign -`. Without it, macOS TCC silently denies file access.

@@ -176,6 +176,7 @@ export const useTextToSpeech = ({ showError, activeTabId }: UseTextToSpeechOptio
     while (chunkIndex < list.length) {
       if (runId !== runIdRef.current) return;
 
+      // eslint-disable-next-line security/detect-object-injection -- Numeric playback index bounded by the chunk array length.
       const chunk = list[chunkIndex];
       const sentences = chunk.sentences.length > 0
         ? chunk.sentences
@@ -205,6 +206,7 @@ export const useTextToSpeech = ({ showError, activeTabId }: UseTextToSpeechOptio
           : nextChunkEntry.text;
       }
 
+      // eslint-disable-next-line security/detect-object-injection -- Numeric sentence index checked against sentences.length above.
       const ok = await speakTextFragment(sentences[sentenceIndex].text, runId, upcoming);
       if (!ok) {
         if (runId === runIdRef.current) resetState();
@@ -339,6 +341,7 @@ export const useTextToSpeech = ({ showError, activeTabId }: UseTextToSpeechOptio
     let chunkIdx = chunkIndexRef.current;
     let sentenceIdx = sentenceIndexRef.current;
     if (chunkIdx < 0) return;
+    // eslint-disable-next-line security/detect-object-injection -- Numeric playback index; optional access handles a missing chunk.
     const sentencesInChunk = list[chunkIdx]?.sentences.length ?? 0;
     if (sentenceIdx + 1 < sentencesInChunk) {
       sentenceIdx += 1;
@@ -361,6 +364,7 @@ export const useTextToSpeech = ({ showError, activeTabId }: UseTextToSpeechOptio
       sentenceIdx -= 1;
     } else if (chunkIdx > 0) {
       chunkIdx -= 1;
+      // eslint-disable-next-line security/detect-object-injection -- Numeric previous-chunk index; optional access handles a missing chunk.
       const prevChunkSentences = list[chunkIdx]?.sentences.length ?? 1;
       sentenceIdx = Math.max(0, prevChunkSentences - 1);
     } else {
@@ -490,6 +494,7 @@ export const useTextToSpeech = ({ showError, activeTabId }: UseTextToSpeechOptio
   }, []);
 
   const currentSourceOffset = currentChunkIndex >= 0 && currentChunkIndex < chunks.length
+    // eslint-disable-next-line security/detect-object-injection -- Numeric currentChunkIndex is range-checked in the preceding condition.
     ? { start: chunks[currentChunkIndex].sourceStart, end: chunks[currentChunkIndex].sourceEnd }
     : null;
 

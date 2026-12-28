@@ -52,11 +52,11 @@ npm run test:ui        # vitest --ui
 `npm install` triggers `postinstall` → `scripts/setup-venv.sh`, which creates `.venv/` and installs `markitdown[all]`. Uses `uv` if available, else falls back to `python -m venv` + pip. Recreate manually with `npm run setup:venv`. Requires Python 3.10+ (or `uv`).
 
 ### Node toolchain (Volta-pinned)
-**This repo is pinned to Node 20.19.5 / npm 10.8.2 via the `volta` field in `package.json`. Do not unpin it without verifying `npm run make` still completes.**
+**This repo is pinned to Node 26.13.0 / npm 10.8.2 via the `volta` field in `package.json`; CI uses the same Node version. Do not change the pin without verifying `npm run make` still completes.**
 
-`@electron/packager` (the engine behind `npm run make`) hangs indefinitely under Node 26 / npm 11 while extracting the Electron runtime template ZIP into `/private/var/folders/.../T/electron-packager/darwin-arm64-template-*/Electron.app/`. The hang surfaces as the listr task "Copying files" sitting forever with no error output. Under Node 20 LTS the same source tree builds cleanly in ~30–60s. This was diagnosed in v5.3.1 after three failed bisection attempts on `forge.config.js` — the config is innocent, the runtime is the cause.
+Packaging on Node 26 depends on the `extract-zip` → `yauzl` 3.4.0 entry under `overrides` in `package.json`. With the older `yauzl`, `@electron/packager` stops while extracting the Electron runtime ZIP: the "Copying files" task hangs or the build exits silently. `npm run test:packaging` (part of `npm test`) covers this. If packaging stalls there again, check that override first; `forge.config.js` is not the cause.
 
-If `node -v` reports a version other than 20.19.5 when `cd`'d into this repo, Volta is either not installed or not on PATH. Install Volta (`curl https://get.volta.sh | bash`) before debugging any `npm run make` hang. Do not "fix" the hang by editing `forge.config.js`, removing `appBundleId`, clearing the Electron cache, or rebuilding the temp dir — those were all ruled out.
+If `node -v` reports a version other than 26.13.0 when `cd`'d into this repo, Volta is either not installed or not on PATH.
 
 ### Code signing (TCC requirement)
 **`forge.config.js` MUST run `codesign --force --deep --sign -` on the packaged bundle via an `afterComplete` hook in `packagerConfig`. Without it, every packaged build ships with a broken signature and macOS TCC silently denies all file-access requests with no prompt and no entry in System Settings → Privacy & Security.**

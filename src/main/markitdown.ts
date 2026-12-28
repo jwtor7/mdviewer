@@ -53,6 +53,7 @@ const resolveOnPath = (): string | null => {
   ];
   for (const dir of extraDirs) {
     const candidate = path.join(dir, 'markitdown');
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Executable lookup in the explicit user/system tool directories above.
     if (fs.existsSync(candidate)) return candidate;
   }
   try {
@@ -60,6 +61,7 @@ const resolveOnPath = (): string | null => {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${process.env.PATH ?? ''}:${extraDirs.join(':')}` },
     }).trim();
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- which is invoked without a shell for the fixed markitdown executable name.
     return found && fs.existsSync(found) ? found : null;
   } catch {
     return null;
@@ -79,6 +81,7 @@ const getMarkitdownPath = (): string | null => {
     );
   }
   for (const c of candidates) {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Candidate paths are application resources or local development venvs.
     if (fs.existsSync(c)) return c;
   }
   return resolveOnPath();

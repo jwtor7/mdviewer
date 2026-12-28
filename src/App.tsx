@@ -129,7 +129,6 @@ const App: React.FC = () => {
 
     // Text-to-speech narration
     const {
-        isSpeaking,
         status: ttsStatus,
         speak,
         stop: stopSpeech,
