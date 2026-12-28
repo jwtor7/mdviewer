@@ -6,17 +6,19 @@
  */
 
 import { useCallback } from 'react';
+import { flushSync } from 'react-dom';
 import type { Document } from '../types/document';
 
 export interface UseSaveFileProps {
   activeDoc: Document;
   updateExistingDocument: (id: string, updates: Partial<Document>) => void;
-  markDocumentSaved: (id: string) => void;
+  markDocumentSaved: (id: string, saved?: string) => void;
   showError: (message: string, type?: 'error' | 'info') => void;
 }
 
 export interface UseSaveFileReturn {
-  handleSave: () => Promise<void>;
+  handleSave: () => Promise<boolean>;
+  saveDocument: (doc: Document) => Promise<boolean>;
 }
 
 export const useSaveFile = ({
@@ -25,17 +27,17 @@ export const useSaveFile = ({
   markDocumentSaved,
   showError,
 }: UseSaveFileProps): UseSaveFileReturn => {
-  const handleSave = useCallback(async (): Promise<void> => {
+  const saveDocument = useCallback(async (doc: Document): Promise<boolean> => {
     if (!window.electronAPI?.saveFile) {
       showError('Save functionality not available');
-      return;
+      return false;
     }
 
     try {
       const result = await window.electronAPI.saveFile({
-        content: activeDoc.content,
-        filename: activeDoc.name,
-        filePath: activeDoc.filePath,
+        content: doc.content,
+        filename: doc.name,
+        filePath: doc.filePath,
       });
 
       if (result.success) {
@@ -49,17 +51,21 @@ export const useSaveFile = ({
         }
         showError(message, 'info');
 
+        // Exporting a rendered copy cannot save pending Markdown edits.
+        if (!filePath || filePath.endsWith('.pdf') || filePath.endsWith('.txt')) return false;
+
         // Update document with new filepath and filename
         if (result.data.filePath) {
           const filename = result.data.filePath.split('/').pop() || 'Untitled';
-          updateExistingDocument(activeDoc.id, {
+          updateExistingDocument(doc.id, {
             filePath: result.data.filePath,
             name: filename
           });
         }
 
-        // Mark document as saved (clear dirty flag)
-        markDocumentSaved(activeDoc.id);
+        // Install the saved baseline before a pending close retries unload.
+        flushSync(() => markDocumentSaved(doc.id, doc.content));
+        return true;
       } else {
         if (result.error !== 'Cancelled') {
           showError(result.error || 'Failed to save file');
@@ -68,17 +74,11 @@ export const useSaveFile = ({
     } catch {
       showError('Failed to save file');
     }
-  }, [
-    activeDoc.content,
-    activeDoc.name,
-    activeDoc.filePath,
-    activeDoc.id,
-    showError,
-    updateExistingDocument,
-    markDocumentSaved
-  ]);
+    return false;
+  }, [showError, updateExistingDocument, markDocumentSaved]);
 
-  return { handleSave };
+  const handleSave = useCallback(() => saveDocument(activeDoc), [saveDocument, activeDoc]);
+  return { handleSave, saveDocument };
 };
 
 export default useSaveFile;

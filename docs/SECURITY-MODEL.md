@@ -21,6 +21,12 @@ mdviewer implements defense-in-depth security with multiple layers of protection
 - `EnableNodeCliInspectArguments: false` - Disables debugging flags
 - `OnlyLoadAppFromAsar: true` - Loads only from packaged archive
 
+## Image text recognition
+
+Rendered sends a PNG snapshot of an already displayed image through validated IPC. The main process checks the byte limit, PNG signature and maximum edge of 2,048 pixels. It passes the snapshot on standard input to a bundled Swift helper that runs Apple Vision locally. The helper accepts no file paths or URLs. The app limits concurrent recognition processes to two, caps their run time and output, and caches up to 20 recognition results per window in memory.
+
+The native Copy Image command uses Electron’s hit test at the click location. The renderer supplies coordinates and selection state, with no clipboard access through the image menu API.
+
 ## IPC Validation
 
 ### Zod Schema Validation

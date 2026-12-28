@@ -14,7 +14,7 @@ export const useTextFormatting = (
   viewMode: ViewMode
 ): UseTextFormattingReturn => {
   const handleFormat = (type: FormatType): void => {
-    if (viewMode === VIEW_MODES.RENDERED || viewMode === VIEW_MODES.TEXT) return;
+    if (viewMode !== VIEW_MODES.RAW && viewMode !== VIEW_MODES.SPLIT) return;
     if (!textareaRef?.current) return;
 
     const textarea = textareaRef.current;

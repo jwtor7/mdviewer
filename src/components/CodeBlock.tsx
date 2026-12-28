@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { readInlineText } from '../utils/textEditing';
 
 interface CodeBlockProps {
     children: React.ReactNode;  // Pre-highlighted content from rehype-highlight
@@ -8,9 +9,10 @@ interface CodeBlockProps {
 const CodeBlock: React.FC<CodeBlockProps> = ({ children, raw }) => {
     const [copied, setCopied] = useState(false);
 
-    const handleCopy = async () => {
+    const handleCopy = async (event: React.MouseEvent<HTMLButtonElement>) => {
+        const editor = event.currentTarget.parentElement?.querySelector<HTMLElement>('.inline-code-editor');
         try {
-            await navigator.clipboard.writeText(raw);
+            await navigator.clipboard.writeText(editor ? readInlineText(editor) : raw);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch (err) {
@@ -22,6 +24,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ children, raw }) => {
         <div className="code-block-wrapper">
             <button
                 className={`copy-button ${copied ? 'copied' : ''}`}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={handleCopy}
                 aria-label={copied ? 'Copied to clipboard' : 'Copy code to clipboard'}
                 title={copied ? 'Copied!' : 'Copy code'}

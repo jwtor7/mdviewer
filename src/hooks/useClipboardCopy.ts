@@ -43,12 +43,17 @@ export const useClipboardCopy = ({
         // Rendered or Split mode: Copy HTML with sanitization
         const previewElement = document.querySelector('.markdown-preview') as HTMLElement | null;
         if (previewElement) {
+          // Exclude recognition overlays from whole-document copies.
+          const copy = previewElement.cloneNode(true) as HTMLElement;
+          copy.querySelectorAll('.image-text').forEach(layer => layer.remove());
+          previewElement.classList.add('copying-document');
+          const sanitizedText = sanitizeTextForClipboard(previewElement.innerText);
+          previewElement.classList.remove('copying-document');
           try {
             // Security: Sanitize HTML before copying to clipboard (HIGH-4 fix)
             // This removes dangerous elements (script, iframe, etc.),
             // event handlers (onclick, onerror, etc.), and unsafe URLs
-            const sanitizedHtml = sanitizeHtmlForClipboard(previewElement.innerHTML);
-            const sanitizedText = sanitizeTextForClipboard(previewElement.innerText);
+            const sanitizedHtml = sanitizeHtmlForClipboard(copy.innerHTML);
 
             const htmlBlob = new Blob([sanitizedHtml], { type: 'text/html' });
             const textBlob = new Blob([sanitizedText], { type: 'text/plain' });
@@ -60,7 +65,6 @@ export const useClipboardCopy = ({
           } catch {
             // Fallback to plain text if rich text copy fails
             // Security: Still sanitize the text fallback
-            const sanitizedText = sanitizeTextForClipboard(previewElement.innerText);
             await navigator.clipboard.writeText(sanitizedText);
           }
         }

@@ -1,102 +1,79 @@
-# Markdown Viewer
+# mdviewer
 
-<div align="center">
-
-![Build Status](https://img.shields.io/badge/build-passing-brightgreen)
-![Version](https://img.shields.io/badge/version-5.7.21-blue.svg)
+[![Checks](https://github.com/jwtor7/mdviewer/actions/workflows/repo-hygiene.yml/badge.svg?branch=main)](https://github.com/jwtor7/mdviewer/actions/workflows/repo-hygiene.yml)
+![Version](https://img.shields.io/badge/version-6.0.0-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![Electron](https://img.shields.io/badge/electron-39.8.10-blueviolet)
-![React](https://img.shields.io/badge/react-19.2.0-61dafb)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-blue)
-![Tests](https://img.shields.io/badge/tests-604%20passing-brightgreen)
-![Accessibility](https://img.shields.io/badge/a11y-WCAG%202.1-blue)
 
-**The Markdown viewer that opens everything else too.**
+mdviewer is a Markdown viewer and editor for macOS. Open a file to read it, copy a passage or grab text from an image. Switch to **Editable** to revise the formatted document in place, or use **Split** to see how your edits change the Markdown.
 
-</div>
+[View modes](#view-modes) · [Copying](#copying-text-images-and-code) · [Editing](#editing-and-saving) · [Shortcuts](#keyboard-shortcuts) · [Installation](#installation) · [Changelog](./CHANGELOG.md)
 
-mdviewer is a fast, offline-first Markdown viewer and editor for macOS. Drop in a PDF, a Word doc, a spreadsheet, a web page, an e-book, a voice memo, an MP4 recording — mdviewer reads it back to you as clean Markdown. No round trips to a browser, no copy/paste from a preview pane, no fumbling with format-specific apps just to grab a paragraph.
+## What's new in 6.0.0
 
-Built on Electron 39, React 19, and TypeScript 5 with a sandboxed renderer, Zod-validated IPC, and 555 automated tests.
+**Rendered** is now a read-only preview. You can select text across paragraphs without moving a cursor into the document or changing a task by accident. Apple Vision makes text inside images selectable on your Mac.
 
----
+**Editable** brings inline editing to its own view. You can change a task label independently of its checkbox, edit code directly and undo changes across blocks. The preview pane in Split supports the same edits.
 
-## What's New in v5.5.0
+## View modes
 
-> **Check things off without leaving the rendered view.** GFM task-list checkboxes are now interactive — click `- [ ]` in the preview and it toggles, writing the change straight back into your Markdown.
+Press `Cmd+E` to cycle through these five views in order. mdviewer starts in Rendered and opens new blank documents in Raw.
 
-- **Clickable task-list checkboxes** — in Rendered and Split view, clicking a checkbox toggles `- [ ]` ⇄ `- [x]` in the source and marks the document dirty so `Cmd+S` saves it. Nested task lists toggle the correct item, and body text containing a literal `[x]` is never mistaken for the marker
-- **Latent marker-stripping bug fixed** — task-list items are no longer inline-editable on blur, which previously could strip a `- [ ]` marker when you edited the item text
-- **Pointer cursor on interactive checkboxes** — checkboxes now signal they're clickable instead of showing the default arrow
+| View | What you can do |
+| --- | --- |
+| **Rendered** | Read and copy formatted text, recognized image text, whole images and code. Checkboxes are locked. |
+| **Raw** | Edit Markdown source, including link destinations, code fences and Mermaid diagrams. |
+| **Split** | Edit the source on the left or the formatted content on the right. Drag the divider to resize the panes. |
+| **Text** | Read and copy a plain-text version with Markdown formatting removed. |
+| **Editable** | Click directly into a paragraph, heading, list item, task label, quote, table cell or code block to edit it. |
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full release notes.
+### Copying text, images and code
 
----
+- **A passage.** Drag across the text in Rendered and press `Cmd+C`.
+- **Text inside an image.** In Rendered, move the pointer over the words. When the text cursor appears, drag to select them and press `Cmd+C`. Recognition runs locally as images come into view. It can take a moment, and accuracy depends on the image.
+- **The whole image.** In Rendered, right-click the image and choose **Copy Image**. If you selected words inside the image, **Copy** copies just those words.
+- **A code block.** Click the small copy button on the block. It copies the latest code without the surrounding Markdown fences.
+- **The entire document.** Use **Copy** in the toolbar. Raw copies Markdown, Text copies plain text and the other views copy the rendered content. Recognized image text stays out of the document copy.
 
-## Why mdviewer
+### Editing and saving
 
-**One window for every document you open.** Drag a vendor RFP onto the app and read the PDF as Markdown. Paste a URL's downloaded HTML and get structured content without the ads. Dump a quarterly XLSX and walk through the tables in your own typography. Drop an MP3 voice memo or MP4 screen capture and get back a transcript.
+In Editable or the Split preview, click a checkbox to toggle it. Click the words beside it to rename the task. Nested tasks keep their own labels and checkboxes.
 
-**Five view modes, one file.** Rendered for reading, Raw for editing, Split for live preview, Text for grep-friendly plain text, and a dedicated Mermaid diagram window for architecture sketches.
+Click a line such as `let count = 42` to change the value, either inside a paragraph or in a code block. Markdown updates as you type. Syntax highlighting refreshes when you leave the block. To change the language on a code fence or edit other Markdown syntax, use Raw or the source pane in Split.
 
-**Markdown-first, everything else is gravy.** `.md` files open instantly and work entirely offline. Non-Markdown conversion runs through [microsoft/markitdown](https://github.com/microsoft/markitdown); if it's not installed, you get a helpful install dialog instead of a silent failure.
+Use `Cmd+Z` and `Cmd+Shift+Z` to undo and redo in the current tab. You can do this while the cursor is still in the block. Each tab keeps its own history.
+
+Press `Cmd+S` to save the current Markdown or export a PDF or plain-text copy. Exporting leaves unsaved Markdown changes marked in the tab. If you close a window with unsaved changes, you can save, discard or cancel.
 
 ## Supported Formats
 
+Markdown opens directly. To convert other file types to Markdown, mdviewer uses [Microsoft MarkItDown](https://github.com/microsoft/markitdown). See [Installation](#installation) for the optional dependencies.
+
 | Category | Extensions |
-|----------|-----------|
-| **Markdown** (native, zero dependencies) | `.md`, `.markdown` |
-| **Documents** | `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.epub`, `.rtf` |
-| **Web & Data** | `.html`, `.htm`, `.csv`, `.json`, `.xml` |
-| **Plain Text** | `.txt`, `.rst` |
-| **Images** (OCR + metadata) | `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.tiff`, `.bmp` |
-| **Audio & Video** (transcription) | `.wav`, `.mp3`, `.m4a`, `.mp4` |
-| **Archives** | `.zip` |
+| --- | --- |
+| Markdown | `.md`, `.markdown` |
+| Documents | `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.epub`, `.rtf` |
+| Web and data | `.html`, `.htm`, `.csv`, `.json`, `.xml` |
+| Plain text | `.txt`, `.rst` |
+| Images | `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.tiff`, `.bmp` |
+| Audio and video | `.wav`, `.mp3`, `.m4a`, `.mp4` |
+| Archives | `.zip` |
 
-## Drop-in Transcription for Audio and Video
+**Images in Markdown** use the built-in Apple Vision helper for text selection. To insert an image, save the Markdown file first, then paste the image into Editable or the Split preview. mdviewer saves a copy in `./images/` beside the document and inserts a relative link. Opening a standalone image runs MarkItDown conversion.
 
-Drag a WAV, MP3, M4A, or MP4 file onto the window and mdviewer returns a Markdown transcript. No separate tool, no web upload, no conversion pipeline — it's the same workflow as opening a PDF.
-
-Use it to:
-
-- Turn a voice memo into notes you can edit and save
-- Pull quotes and action items out of a recorded meeting
-- Capture audio diaries or podcast segments as searchable text
-- Extract dialogue from an MP4 screen recording without ever leaving the app
-
-Transcription uses Google's Web Speech API under the hood (the one browsers use for dictation). It is free, requires internet, and is the only outbound request mdviewer ever makes — everything else runs locally.
+**Audio and video transcription** requires an internet connection. MarkItDown sends audio to Google's speech recognition service. Check that the recording is suitable for that service before opening it for transcription.
 
 ## Features
 
-### Reading & Editing
-- Multi-tab with drag-to-spawn new windows
-- Four view modes: Rendered, Raw, Split (side-by-side), Text (plain)
-- GitHub Flavored Markdown: tables, task lists, strikethrough
-- Syntax highlighting across 180+ languages
-- Mermaid diagrams with adaptive-contrast nodes and a zoomable window
-- Synchronized selection highlighting in Split mode
-- Find & Replace with case-sensitive search and bulk replace
-- Formatting toolbar: headings, bold, italic, lists, code, quotes, links
-- Read Aloud: neural narration via the local [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) model (voice: Heart), with automatic fallback to the native macOS voice when Kokoro isn't installed. Skips URLs, code blocks, and ASCII tables. Sentence prefetch for gapless playback, rate control, pause/resume, per-tab scoping, sentence and chapter navigation, synchronized paragraph highlighting in Rendered view
-- Custom undo/redo history, unsaved-change indicators, word count goals, reading-time estimate, line/word/character/token counters in the status bar
+- Open several documents in tabs, reorder them or drag a tab into a separate window. **Open Recent** keeps up to 50 files.
+- Read GitHub Flavored Markdown with tables, task lists, strikethrough, highlighted code and Mermaid diagrams. Open a diagram in a separate window to zoom in.
+- Find text in any view. Use Raw or Split for Replace, Replace All and the Markdown formatting toolbar.
+- Track a word count goal, estimated reading time, lines, characters and estimated tokens in the status bar.
+- Choose System, Light, Dark, Solarized Light or Solarized Dark. System follows the current macOS appearance.
+- Use **Read Aloud** to listen locally, adjust playback speed and move between sentences or chapters. Narration uses the optional [Kokoro voice](#read-aloud-neural-voice-optional) or the built-in macOS voice.
 
-### Themes
-- System, Light, Dark, Solarized Light, Solarized Dark
-- System mode follows macOS appearance in real time
+### Privacy and security
 
-### Files & Images
-- Save as Markdown, PDF, or Text
-- Drag-drop images to embed (auto-copied to `./images/` with relative paths)
-- Recent files menu (last 50, full paths)
-- macOS file associations across every supported extension
-- Permission-aware image rendering with one-click deep-links into System Settings
-
-### Privacy & Security
-- No telemetry, no analytics, no background network calls
-- Audio transcription is the only outbound request and only runs when you open an audio file
-- Sandboxed renderer, context isolation, strict CSP, Zod-validated IPC
-- Stable bundle identifier so macOS TCC grants persist across rebuilds
-- See [docs/SECURITY-MODEL.md](./docs/SECURITY-MODEL.md) for the full threat model
+Markdown editing, image text recognition and Read Aloud run locally. The renderer runs in a sandbox with context isolation. The main process validates file access and image recognition requests. See the [security model](./docs/SECURITY-MODEL.md) for details.
 
 ### Keyboard Shortcuts
 
@@ -104,86 +81,83 @@ Transcription uses Google's Web Speech API under the hood (the one browsers use 
 |----------|--------|
 | `Cmd+N` | New document |
 | `Cmd+O` | Open file dialog |
-| `Cmd+S` | Save As |
+| `Cmd+S` | Save Markdown or export PDF or text |
+| `Cmd+C` | Copy the selection |
 | `Cmd+W` | Close tab |
-| `Cmd+F` | Find & Replace |
-| `Cmd+B` | Bold |
-| `Cmd+I` | Italic |
-| `Cmd+E` | Cycle view modes (Rendered → Raw → Split → Text) |
+| `Cmd+F` | Find in all views, replace in Raw and Split |
+| `Cmd+B` | Bold in the source editor |
+| `Cmd+I` | Italic in the source editor |
+| `Cmd+E` | Cycle through the five views |
 | `Cmd+T` | Cycle themes |
 | `Cmd+Alt+W` | Toggle word wrap |
-| `Cmd+Z` | Undo |
-| `Cmd+Shift+Z` / `Cmd+Y` | Redo |
+| `Cmd+Z` | Undo in Editable, Raw or Split |
+| `Cmd+Shift+Z` / `Cmd+Y` | Redo in Editable, Raw or Split |
 | `Cmd+Shift+R` | Start / pause / resume reading |
 | `Cmd+Shift+.` | Stop reading |
 | `Cmd+Shift+→` / `Cmd+Shift+←` | Next / previous sentence while reading |
 | `Cmd+Shift+]` / `Cmd+Shift+[` | Next / previous chapter while reading |
-| `Cmd+Alt+Shift+R` | Read from cursor (Rendered: last-clicked paragraph; Raw/Split: text cursor) |
+| `Cmd+Alt+Shift+R` | Read from cursor (last-clicked paragraph in Rendered or Editable, text cursor in Raw or Split) |
 
 ## Installation
 
-### From Source
+### From source
+
+Use macOS with Xcode Command Line Tools for Swift, Node.js and npm. The repository pins Node 26.13.0 and npm 10.8.2 through Volta. For document conversion, install [uv](https://docs.astral.sh/uv/) or Python 3.10 or later.
 
 ```bash
 git clone https://github.com/jwtor7/mdviewer.git
 cd mdviewer
-npm install
+npm ci
 npm start
 ```
 
-`npm install` runs `scripts/setup-venv.sh` via `postinstall` to create a Python venv at `.venv/` and install `markitdown[all]`. It uses `uv` if available, otherwise falls back to `python -m venv` + pip. Recreate with `npm run setup:venv` if the venv gets stale.
+The postinstall script creates `.venv/` and installs `markitdown[all]` for development. Run `npm run setup:venv` to recreate it. Starting or packaging the app compiles the Swift helper for image text recognition.
 
-**Requirements**: macOS, Node 26 (the repo is Volta-pinned to 26.13.0), and either [`uv`](https://docs.astral.sh/uv/) (recommended) or Python 3.10+.
-
-### Build & Install the Production App
+### Install or upgrade on macOS
 
 ```bash
-./scripts/Install\ mdviewer.command
+npm run package
 ```
 
-This script builds a release, copies `mdviewer.app` into `/Applications`, and registers macOS file associations for every supported format. Markdown becomes the default handler; documents, images, and audio register as alternate viewers so they don't displace Preview, Word, or your existing tools.
+Quit the installed copy of mdviewer. In Finder, open `out/mdviewer-darwin-arm64/` on Apple silicon or `out/mdviewer-darwin-x64/` on Intel. Drag `mdviewer.app` into Applications and choose **Replace** when upgrading. This keeps your preferences and recent files.
 
-**End-user runtime note**: the packaged `.app` does not bundle Python. For non-Markdown conversion to work outside your dev environment, end users need `markitdown` on their `PATH`:
+The separate `scripts/Install mdviewer.command` script performs a clean install and removes existing app data before building. Use the bundle replacement above to keep your settings.
+
+### Convert other file types
+
+The packaged app includes everything needed to read Markdown and select text in embedded images. For other file types, install MarkItDown on your `PATH`. Audio and video conversion also use `ffmpeg`.
 
 ```bash
-uv tool install 'markitdown[all]'   # or: pipx install 'markitdown[all]'
+uv tool install 'markitdown[all]'
+brew install ffmpeg
 ```
-
-For audio conversion specifically, `ffmpeg` must also be reachable (`brew install ffmpeg`). If anything is missing, mdviewer surfaces a targeted install dialog — Markdown files always work with zero runtime dependencies.
 
 ### Read Aloud Neural Voice (optional)
 
-Read Aloud uses the local Kokoro-82M neural voice when available, and falls back to the built-in macOS voice otherwise — **the app works fully without any of this installed**. To enable the neural voice:
+Read Aloud uses the built-in macOS voice when Kokoro is unavailable. To enable the local [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) Heart voice, install `kokoro-onnx` and `soundfile` for `python3`. Download the [model and voices](https://github.com/thewh1teagle/kokoro-onnx/releases) and place them under `~/.cache/hyperframes/tts/` or `$MDVIEWER_KOKORO_DIR`.
 
-- A `python3` (Homebrew or system) with `kokoro-onnx` and `soundfile` importable: `pip install kokoro-onnx soundfile`
-- The model files in `~/.cache/hyperframes/tts/` (or a directory pointed to by `$MDVIEWER_KOKORO_DIR`): `models/kokoro-v1.0.onnx` and `voices/voices-v1.0.bin`, downloadable from the [kokoro-onnx releases](https://github.com/thewh1teagle/kokoro-onnx/releases)
-
-If Kokoro is missing or fails mid-session, narration continues with the macOS voice and shows a one-time notice. Everything runs locally — no network requests.
+```text
+models/kokoro-v1.0.onnx
+voices/voices-v1.0.bin
+```
 
 ### Uninstalling
 
-```bash
-./scripts/Uninstall\ mdviewer.command
-```
-
-Removes `/Applications/mdviewer.app`, preferences, caches, saved state, and Application Support data.
+Move mdviewer from Applications to the Trash to remove the app. To remove app data as well, run `./scripts/Uninstall\ mdviewer.command`.
 
 ## Development
 
 ```bash
-npm start            # Dev server with hot reload
-npm test             # Run the test suite (548 tests)
-npm run test:watch   # Watch mode
-npm run test:coverage
-npm run typecheck    # tsc across all three processes
-npm run lint
+npm start              # Run with hot reload
+npm run typecheck      # Check TypeScript
+npm run lint           # Run ESLint
+npm test               # Run Vitest and packaging checks
+npm run test:watch     # Watch for changes
+npm run test:coverage  # Generate a coverage report
+npm run make           # Build distributable packages
 ```
 
-**Tech stack**: Electron 39, React 19, TypeScript 5, Vite, react-markdown, remark-gfm, rehype-highlight, mermaid.
-
-**Test stack**: Vitest, React Testing Library, jsdom. Tests are co-located with source files (`Component.test.tsx`).
-
-**Testing file opening in dev**: the dev server does not register macOS file associations. Use `Cmd+O` or drag-and-drop. For real Launch Services testing, build a production `.app` via `npm run make` and install it.
+Tests use Vitest, React Testing Library and jsdom. Most tests live beside the source files they cover. To check Finder file associations and the bundled Vision helper, use the packaged app.
 
 ## Architecture
 
@@ -196,19 +170,20 @@ src/
 ├── main/             Modular main-process code
 │   ├── security/     IPC validation, rate limiting, path validation
 │   ├── storage/      Preferences, recent files
-│   ├── markitdown.ts Conversion module + PATH resolution
+│   ├── markitdown.ts Document conversion and PATH lookup
+│   ├── imageText.ts  Image validation and local recognition
 │   ├── windowManager.ts
 │   ├── openFileRouter.ts
 │   ├── fileWatcher.ts
-│   └── tts.ts
-├── components/       MarkdownPreview, CodeEditor, MermaidDiagram, FindReplace, ...
-├── hooks/            16 custom hooks (useDocuments, useTheme, useFileHandler, ...)
+│   └── tts/          Kokoro and macOS speech engines
+├── components/       MarkdownPreview, PreviewImage, CodeBlock, CodeEditor
+├── hooks/            useDocuments, useInlineEditing, useSaveFile, ...
 ├── types/            Type definitions + Zod IPC schemas
-├── utils/            Text stats, PDF rendering, speech chunking, rehype plugins
+├── utils/            Inline Markdown edits, text stats, PDF export, speech
 └── constants/        Configuration values
 ```
 
-**Security model**: sandboxed renderer with context isolation, all IPC handlers wrapped in Zod runtime validation, per-window rate limiting, path-traversal protection, URL allowlisting, strict Content Security Policy, and a stable code-signed bundle identifier so macOS TCC grants persist. Every inbound channel has a schema; every outbound URL runs through `validateExternalUrl`.
+The Swift helper in [native/ImageText.swift](./native/ImageText.swift) reads a PNG from standard input and returns the recognized lines and their positions. The preview uses those positions to align selectable text with the displayed image.
 
 <details>
 <summary>Architecture diagram</summary>
@@ -219,11 +194,11 @@ src/
 
 ## Changelog
 
-Recent releases below. Full history in [CHANGELOG.md](./CHANGELOG.md).
+- **v6.0.0** adds a read-only Rendered view with image text selection and **Copy Image**, plus a separate Editable view with task and code editing and per-tab undo and redo.
+- **v5.7.21** restored missing text in Mermaid flowcharts, class diagrams, state diagrams and entity-relationship diagrams.
+- **v5.7.20** updated Electron to 39.8.10 and DOMPurify to 3.5.2.
 
-- **v5.7.21** — Restored missing text in Mermaid flowchart, class, state and entity-relationship diagrams
-- **v5.7.20** — Updated Electron to 39.8.10 and DOMPurify to 3.5.2 for published security advisories
-- **v5.7.19** — Fixed 15 Aikido security findings: file access is limited to files you select, Mermaid diagrams are sanitized, preview sizes are bounded, and vulnerable dependencies are updated. Builds now run on Node 26
+See the [full changelog](./CHANGELOG.md) for earlier releases.
 
 ## Contributing
 
@@ -247,6 +222,6 @@ MIT — see [LICENSE](LICENSE).
 - [Electron](https://www.electronjs.org/) for the runtime
 - [React](https://react.dev/) for the UI
 - [react-markdown](https://github.com/remarkjs/react-markdown) for rendering
-- [react-syntax-highlighter](https://github.com/react-syntax-highlighter/react-syntax-highlighter) for code blocks
+- [rehype-highlight](https://github.com/rehypejs/rehype-highlight) for code blocks
 - [microsoft/markitdown](https://github.com/microsoft/markitdown) for universal document conversion
 - [mermaid](https://mermaid.js.org/) for diagrams

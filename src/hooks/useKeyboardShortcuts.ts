@@ -79,12 +79,12 @@ export const useKeyboardShortcuts = ({
         onFind();
       }
       // Cmd/Ctrl + Z: Undo
-      if (isMod && e.key === 'z' && !e.shiftKey && onUndo) {
+      if (isMod && e.key.toLowerCase() === 'z' && !e.shiftKey && onUndo) {
         e.preventDefault();
         onUndo();
       }
       // Cmd/Ctrl + Shift + Z: Redo
-      if (isMod && e.key === 'z' && e.shiftKey && onRedo) {
+      if (isMod && e.key.toLowerCase() === 'z' && e.shiftKey && onRedo) {
         e.preventDefault();
         onRedo();
       }

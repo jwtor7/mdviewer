@@ -1,3 +1,15 @@
+// In these plaintext-only fields the real breaks are text. At the end of
+// a line Electron adds a caret placeholder: a newline after Return, or a
+// <br> (sometimes inside a div) after paste or deletion. Only the newline
+// placeholder is present in textContent. innerText counts layout breaks too.
+export function readInlineText(element: HTMLElement): string {
+  const text = (element.textContent ?? '').replace(/\r\n/g, '\n');
+  if (!text.endsWith('\n')) return text;
+  let tail: Node = element;
+  while (tail.lastChild) tail = tail.lastChild;
+  return tail.nodeType === Node.TEXT_NODE ? text.slice(0, -1) : text;
+}
+
 /**
  * Replaces text content while preserving markdown formatting markers.
  *
@@ -90,7 +102,7 @@ export function replaceTextContent(originalMarkdown: string, newPlainText: strin
 /**
  * Toggles the first GFM task marker ([ ] <-> [x]) within content[start..end].
  *
- * Used for clickable task-list checkboxes in the rendered preview. The slice
+ * Used for task-list checkboxes in Editable and Split. The slice
  * boundaries should be the source offsets of the enclosing `<li>`, which begin
  * at the list marker, so the first `[ ]`/`[x]`/`[X]` is always the item's own
  * checkbox — body text containing `[x]` cannot be matched first.
@@ -102,9 +114,9 @@ export function replaceTextContent(originalMarkdown: string, newPlainText: strin
  */
 export function toggleTaskCheckbox(content: string, start: number, end: number): string | null {
   const slice = content.slice(start, end);
-  const m = slice.match(/\[([ xX])\]/);
-  if (!m || m.index === undefined) return null;
+  const m = slice.match(/^(?:[-+*]|\d{1,9}[.)])[ \t]+\[([ xX])\]/);
+  if (!m) return null;
   const next = m[1] === ' ' ? 'x' : ' ';
-  const newSlice = slice.slice(0, m.index) + '[' + next + ']' + slice.slice(m.index + 3);
-  return content.slice(0, start) + newSlice + content.slice(end);
+  const marker = start + m[0].length - 2;
+  return content.slice(0, marker) + next + content.slice(marker + 1);
 }

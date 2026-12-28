@@ -10,6 +10,7 @@ export interface UseErrorHandlerReturn {
 
 export const useErrorHandler = (): UseErrorHandlerReturn => {
   const [errors, setErrors] = useState<ErrorItem[]>([]);
+  const nextId = useRef(0);
   const timeoutIdsRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
   const dismissError = useCallback((id: number): void => {
@@ -22,7 +23,7 @@ export const useErrorHandler = (): UseErrorHandlerReturn => {
   }, []);
 
   const showError = useCallback((message: string, type: string = 'error'): void => {
-    const id = Date.now();
+    const id = ++nextId.current;
     setErrors(prev => [...prev, { id, message, type }]);
     const timeoutId = setTimeout(() => dismissError(id), ERROR_DISPLAY_DURATION);
     timeoutIdsRef.current.set(id, timeoutId);

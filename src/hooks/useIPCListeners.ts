@@ -6,12 +6,12 @@
  * onToggleWordWrap, and onCloseTab events.
  */
 
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import type { Document } from '../types/document';
 
 export interface UseIPCListenersProps {
   documents: Document[];
-  handleSave: () => Promise<void>;
+  saveDocument: (doc: Document) => Promise<boolean>;
   setActiveTabId: (id: string) => void;
   handleFormat: (format: 'bold' | 'italic' | 'list' | 'code' | 'quote' | 'hr' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6') => void;
   toggleWordWrap: () => void;
@@ -26,15 +26,27 @@ export interface UseIPCListenersProps {
  */
 export const useIPCListeners = ({
   documents,
-  handleSave,
+  saveDocument,
   setActiveTabId,
   handleFormat,
   toggleWordWrap,
   handleCloseTab,
   activeTabId,
 }: UseIPCListenersProps): void => {
-  // Security: Use proper IPC to respond to unsaved documents requests (LOW PRIORITY fix)
-  useEffect(() => {
+  // Electron needs the veto synchronously. A window close event cannot wait
+  // for the editor to reply with the list of unsaved documents.
+  const dirty = documents.some(doc => doc.dirty);
+  useLayoutEffect(() => {
+    if (!dirty) return;
+    const preventClose = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = false;
+    };
+    window.addEventListener('beforeunload', preventClose);
+    return () => window.removeEventListener('beforeunload', preventClose);
+  }, [dirty]);
+
+  useLayoutEffect(() => {
     const cleanup = window.electronAPI?.onRequestUnsavedDocs?.(() => {
       return documents.filter(d => d.dirty).map(d => d.name);
     });
@@ -43,7 +55,7 @@ export const useIPCListeners = ({
   }, [documents]);
 
   // Handle save-all-and-quit event from main process
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!window.electronAPI?.onSaveAllAndQuit) return;
 
     const cleanup = window.electronAPI.onSaveAllAndQuit(async () => {
@@ -51,22 +63,14 @@ export const useIPCListeners = ({
       const dirtyDocs = documents.filter(d => d.dirty);
 
       for (const doc of dirtyDocs) {
-        // Switch to the document
         setActiveTabId(doc.id);
-        // Wait a bit for state to update
-        await new Promise(resolve => setTimeout(resolve, 100));
-        // Save it
-        await handleSave();
+        if (!await saveDocument(doc)) return false;
       }
-
-      // After all saves, close the window
-      if (window.electronAPI?.closeWindow) {
-        window.electronAPI.closeWindow();
-      }
+      return true;
     });
 
     return cleanup;
-  }, [documents, handleSave, setActiveTabId]);
+  }, [documents, saveDocument, setActiveTabId]);
 
   // Listen for format-text IPC events from context menu
   useEffect(() => {

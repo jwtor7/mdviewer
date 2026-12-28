@@ -123,7 +123,7 @@ const FindReplace: React.FC<FindReplaceProps> = ({
 
   // Notify parent components about highlighting needs for Rendered and Text views
   useEffect(() => {
-    if (viewMode === 'rendered') {
+    if (viewMode === 'rendered' || viewMode === 'editable') {
       if (onRenderedHighlight && debouncedFindText) {
         onRenderedHighlight(debouncedFindText, caseSensitive, currentMatchIndex);
       }

@@ -36,6 +36,7 @@ const App: React.FC = () => {
         activeTabId,
         setActiveTabId,
         updateContent,
+        endHistoryGroup,
         addDocument,
         updateExistingDocument,
         findDocumentByPath,
@@ -49,6 +50,14 @@ const App: React.FC = () => {
     const { theme, handleThemeToggle, getThemeIcon } = useTheme();
     const { wordWrap, toggleWordWrap } = useWordWrap();
     const { errors, showError, dismissError } = useErrorHandler();
+
+    const [viewMode, setViewMode] = useState<ViewMode>(VIEW_MODES.RENDERED);
+    const rendered = viewMode === VIEW_MODES.RENDERED || viewMode === VIEW_MODES.EDITABLE;
+    const sourceEditor = viewMode === VIEW_MODES.RAW || viewMode === VIEW_MODES.SPLIT;
+    const readOnly = viewMode === VIEW_MODES.RENDERED || viewMode === VIEW_MODES.TEXT;
+
+    // A short pause groups keystrokes only within the same editor and tab.
+    useEffect(endHistoryGroup, [endHistoryGroup, viewMode]);
 
     // Drag-and-drop handling for tabs and files
     const {
@@ -68,11 +77,10 @@ const App: React.FC = () => {
         setActiveTabId,
         reorderDocuments,
         closeDocument,
-        updateContent,
+        updateContent: readOnly ? undefined : updateContent,
         showError,
     });
 
-    const [viewMode, setViewMode] = useState<ViewMode>(VIEW_MODES.RENDERED);
     const [showFindReplace, setShowFindReplace] = useState(false);
     const [showGoalInput, setShowGoalInput] = useState(false);
     const [goalInputValue, setGoalInputValue] = useState('');
@@ -113,7 +121,7 @@ const App: React.FC = () => {
     const { handleFormat } = useTextFormatting(activeDoc.content, updateContent, textareaRef, viewMode);
 
     // Integrate useSaveFile hook
-    const { handleSave } = useSaveFile({
+    const { handleSave, saveDocument } = useSaveFile({
         activeDoc,
         updateExistingDocument,
         markDocumentSaved,
@@ -245,12 +253,12 @@ const App: React.FC = () => {
         }
         // Rendered view anchors on the last-clicked block; Raw/Split use the
         // text editor's cursor position.
-        const offset = viewMode === VIEW_MODES.RENDERED
+        const offset = rendered
             ? (readingAnchorRef.current ?? 0)
             : (textareaRef.current?.selectionStart ?? 0);
         console.log('[tts] handleReadFromCursor offset=', offset, 'viewMode=', viewMode, 'rate=', ttsRate, 'voice=', ttsVoice);
         speak(activeDoc.content, { voice: ttsVoice, rate: ttsRate, tabId: activeDoc.id, fromOffset: offset });
-    }, [canReadFromCursor, viewMode, activeDoc.content, activeDoc.id, speak, ttsVoice, ttsRate, showError]);
+    }, [canReadFromCursor, rendered, viewMode, activeDoc.content, activeDoc.id, speak, ttsVoice, ttsRate, showError]);
 
     const handleChapterSelect = useCallback((chapterIndex: number): void => {
         if (!activeDoc.content || activeDoc.content.trim().length === 0) {
@@ -325,15 +333,33 @@ const App: React.FC = () => {
         setViewMode(VIEW_MODES.RAW);
     }, [addDocument]);
 
+    // Electron menu accelerators and renderer shortcuts share per-tab history.
+    // Keep independent fields (Find, Replace, word goal) on native undo.
+    const historyAction = useCallback((action: 'undo' | 'redo') => {
+        if (document.activeElement instanceof HTMLInputElement && document.activeElement.type !== 'checkbox') {
+            document.execCommand(action);
+        } else if (!readOnly) {
+            if (action === 'undo') undo();
+            else redo();
+        }
+    }, [readOnly, undo, redo]);
+
+    useEffect(() => window.electronAPI?.onDocumentHistory?.(historyAction), [historyAction]);
+
     // Keyboard shortcuts
     useKeyboardShortcuts({
         onBold: () => handleFormat('bold'),
         onItalic: () => handleFormat('italic'),
         onToggleView: useCallback(() => {
+            // Commit pending inline edits before the keyboard shortcut unmounts the block.
+            if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) {
+                document.activeElement.blur();
+            }
             setViewMode(prev => {
                 if (prev === VIEW_MODES.RENDERED) return VIEW_MODES.RAW;
                 if (prev === VIEW_MODES.RAW) return VIEW_MODES.SPLIT;
                 if (prev === VIEW_MODES.SPLIT) return VIEW_MODES.TEXT;
+                if (prev === VIEW_MODES.TEXT) return VIEW_MODES.EDITABLE;
                 return VIEW_MODES.RENDERED;
             });
         }, []),
@@ -341,8 +367,8 @@ const App: React.FC = () => {
         onToggleWordWrap: toggleWordWrap,
         onSave: handleSave,
         onFind: handleFind,
-        onUndo: undo,
-        onRedo: redo,
+        onUndo: () => historyAction('undo'),
+        onRedo: () => historyAction('redo'),
         onNew: handleNewDocument,
         onReadAloud: handleReadAloud,
         // Sentence/chapter/stop bindings only register while TTS is active so
@@ -419,6 +445,11 @@ const App: React.FC = () => {
 
         // Check if document has unsaved changes
         const doc = documents.find(d => d.id === id);
+        if (documents.length === 1 && window.electronAPI) {
+            // The window's unload guard handles the last tab exactly once.
+            closeTabOrWindow(id);
+            return;
+        }
         if (doc?.dirty && window.electronAPI?.showUnsavedDialog) {
             try {
                 const result = await window.electronAPI.showUnsavedDialog(doc.name);
@@ -430,14 +461,7 @@ const App: React.FC = () => {
                 if (result.data.response === 'cancel') {
                     return; // Don't close
                 } else if (result.data.response === 'save') {
-                    // Save first, then close
-                    // Switch to the document to save it
-                    if (id !== activeTabId) {
-                        setActiveTabId(id);
-                    }
-                    await handleSave();
-                    // Close after save
-                    closeTabOrWindow(id);
+                    if (await saveDocument(doc)) closeTabOrWindow(id);
                 } else {
                     // Don't save, just close
                     closeTabOrWindow(id);
@@ -499,7 +523,7 @@ const App: React.FC = () => {
     // Integrate useIPCListeners hook (after handleCloseTab is declared)
     useIPCListeners({
         documents,
-        handleSave,
+        saveDocument,
         setActiveTabId,
         handleFormat,
         toggleWordWrap,
@@ -583,7 +607,7 @@ const App: React.FC = () => {
                         onClick={() => handleFormat('bold')}
                         title="Bold (Cmd+B)"
                         aria-label="Format selected text as bold"
-                        disabled={viewMode === VIEW_MODES.RENDERED || viewMode === VIEW_MODES.TEXT}
+                        disabled={!sourceEditor}
                     >
                         <b>B</b>
                     </button>
@@ -592,7 +616,7 @@ const App: React.FC = () => {
                         onClick={() => handleFormat('italic')}
                         title="Italic (Cmd+I)"
                         aria-label="Format selected text as italic"
-                        disabled={viewMode === VIEW_MODES.RENDERED || viewMode === VIEW_MODES.TEXT}
+                        disabled={!sourceEditor}
                     >
                         <i>I</i>
                     </button>
@@ -601,7 +625,7 @@ const App: React.FC = () => {
                         onClick={() => handleFormat('list')}
                         title="List"
                         aria-label="Format selected text as list item"
-                        disabled={viewMode === VIEW_MODES.RENDERED || viewMode === VIEW_MODES.TEXT}
+                        disabled={!sourceEditor}
                     >
                         •
                     </button>
@@ -615,7 +639,7 @@ const App: React.FC = () => {
                             aria-label="Insert heading"
                             aria-expanded={showHeadingsMenu}
                             aria-haspopup="true"
-                            disabled={viewMode === VIEW_MODES.RENDERED || viewMode === VIEW_MODES.TEXT}
+                            disabled={!sourceEditor}
                         >
                             H▾
                         </button>
@@ -677,7 +701,7 @@ const App: React.FC = () => {
                         onClick={() => handleFormat('code')}
                         title="Code Block"
                         aria-label="Insert code block"
-                        disabled={viewMode === VIEW_MODES.RENDERED || viewMode === VIEW_MODES.TEXT}
+                        disabled={!sourceEditor}
                     >
                         &lt;/&gt;
                     </button>
@@ -686,7 +710,7 @@ const App: React.FC = () => {
                         onClick={() => handleFormat('quote')}
                         title="Blockquote"
                         aria-label="Insert blockquote"
-                        disabled={viewMode === VIEW_MODES.RENDERED || viewMode === VIEW_MODES.TEXT}
+                        disabled={!sourceEditor}
                     >
                         &ldquo;&rdquo;
                     </button>
@@ -695,7 +719,7 @@ const App: React.FC = () => {
                         onClick={() => handleFormat('hr')}
                         title="Horizontal Rule"
                         aria-label="Insert horizontal rule"
-                        disabled={viewMode === VIEW_MODES.RENDERED || viewMode === VIEW_MODES.TEXT}
+                        disabled={!sourceEditor}
                     >
                         ―
                     </button>
@@ -842,7 +866,7 @@ const App: React.FC = () => {
                         <button
                             className={`toggle-btn ${viewMode === VIEW_MODES.RENDERED ? 'active' : ''}`}
                             onClick={() => setViewMode(VIEW_MODES.RENDERED)}
-                            title="Rendered Mode (Cmd+E to cycle)"
+                            title="Read-only preview (Cmd+E to cycle)"
                             role="tab"
                             aria-selected={viewMode === VIEW_MODES.RENDERED}
                             aria-controls="content-area"
@@ -879,16 +903,27 @@ const App: React.FC = () => {
                         >
                             Text
                         </button>
+                        <button
+                            className={`toggle-btn ${viewMode === VIEW_MODES.EDITABLE ? 'active' : ''}`}
+                            onClick={() => setViewMode(VIEW_MODES.EDITABLE)}
+                            title="Edit rendered Markdown inline (Cmd+E to cycle)"
+                            role="tab"
+                            aria-selected={viewMode === VIEW_MODES.EDITABLE}
+                            aria-controls="content-area"
+                        >
+                            Editable
+                        </button>
                     </div>
                 </div>
             </div>
             <div
                 className="content-area"
                 id="content-area"
+                onFocusCapture={endHistoryGroup}
                 role="tabpanel"
                 aria-label={
-                    viewMode === VIEW_MODES.RENDERED
-                        ? 'Markdown preview'
+                    rendered
+                        ? (readOnly ? 'Markdown preview' : 'Editable Markdown preview')
                         : viewMode === VIEW_MODES.SPLIT
                             ? 'Split view: code and preview'
                             : viewMode === VIEW_MODES.TEXT
@@ -912,15 +947,16 @@ const App: React.FC = () => {
                         onTextHighlight={handleTextHighlight}
                     />
                 )}
-                {viewMode === VIEW_MODES.RENDERED ? (
+                {rendered ? (
                     <MarkdownPreview
+                        key={activeDoc.id}
                         content={activeDoc.content}
                         theme={theme}
                         searchTerm={searchTerm}
                         caseSensitive={searchCaseSensitive}
                         currentMatchIndex={searchCurrentMatch}
                         filePath={activeDoc.filePath || undefined}
-                        onContentChange={updateContent}
+                        onContentChange={readOnly ? undefined : updateContent}
                         speakingOffsetStart={speakingOffsetStart}
                         speakingOffsetEnd={speakingOffsetEnd}
                         onBlockAnchor={handleBlockAnchor}
@@ -957,6 +993,7 @@ const App: React.FC = () => {
                         />
                         <div className="split-pane split-pane-right">
                             <MarkdownPreview
+                                key={activeDoc.id}
                                 content={activeDoc.content}
                                 theme={theme}
                                 searchTerm={searchTerm}

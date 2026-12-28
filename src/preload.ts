@@ -24,13 +24,25 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('file-new', subscription);
     return () => ipcRenderer.removeListener('file-new', subscription);
   },
+  onDocumentHistory: (callback) => {
+    const listener = (_: IpcRendererEvent, action: 'undo' | 'redo') => callback(action);
+    ipcRenderer.on('document-history', listener);
+    return () => ipcRenderer.removeListener('document-history', listener);
+  },
   onFileSave: (callback: () => void): (() => void) => {
     const subscription = () => callback();
     ipcRenderer.on('file-save', subscription);
     return () => ipcRenderer.removeListener('file-save', subscription);
   },
-  onSaveAllAndQuit: (callback: () => void): (() => void) => {
-    const subscription = () => callback();
+  onSaveAllAndQuit: (callback: () => Promise<boolean>): (() => void) => {
+    const subscription = async () => {
+      let saved = false;
+      try {
+        saved = await callback();
+      } finally {
+        ipcRenderer.send('save-all-result', saved);
+      }
+    };
     ipcRenderer.on('save-all-and-quit', subscription);
     return () => ipcRenderer.removeListener('save-all-and-quit', subscription);
   },
@@ -94,6 +106,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('show-unsaved-dialog', { filename }),
   revealInFinder: (filePath: string): Promise<{ success: true; data: void } | { success: false; error: string }> =>
     ipcRenderer.invoke('reveal-in-finder', { filePath }),
+  recognizeImageText: (png: Uint8Array) => ipcRenderer.invoke('recognize-image-text', png),
+  imageMenu: (x: number, y: number, textSelected: boolean) =>
+    ipcRenderer.invoke('image-menu', { x, y, textSelected }),
   readImageFile: (imagePath: string, markdownFilePath: string): Promise<{ success: true; data: { dataUri: string } } | { success: false; error: string; errorCode?: string }> =>
     ipcRenderer.invoke('read-image-file', { imagePath, markdownFilePath }),
   copyImageToDocument: (imagePath: string, markdownFilePath: string): Promise<{ success: true; data: { relativePath: string } } | { success: false; error: string }> =>

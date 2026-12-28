@@ -1,3 +1,11 @@
+export interface ImageTextLine {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface FileOpenData {
   filePath: string | null;
   content: string;
@@ -48,6 +56,8 @@ export type IPCMessage =
   | { channel: 'create-window-for-tab'; data: { filePath: string | null; content: string } }
   /** Request to close the current window */
   | { channel: 'close-window'; data: void }
+  | { channel: 'document-history'; data: 'undo' | 'redo' }
+  | { channel: 'save-all-result'; data: boolean }
   /** Request to open an external URL in the default browser */
   | { channel: 'open-external-url'; data: string }
   /** Request to export document as PDF */
@@ -68,6 +78,8 @@ export type IPCMessage =
   | { channel: 'unwatch-file'; data: { filePath: string } }
   /** Notification that a watched file changed on disk */
   | { channel: 'file-changed'; data: { filePath: string } }
+  | { channel: 'recognize-image-text'; data: Uint8Array }
+  | { channel: 'image-menu'; data: { x: number; y: number; textSelected: boolean } }
   /** Read an image file and return as base64 data URI */
   | { channel: 'read-image-file'; data: { imagePath: string; markdownFilePath: string } }
   /** Copy an image file to the document's images directory */
@@ -96,8 +108,9 @@ export type IPCMessage =
 export interface ElectronAPI {
   onFileOpen: (callback: (data: FileOpenData) => void) => () => void;
   onFileNew: (callback: () => void) => () => void;
+  onDocumentHistory: (callback: (action: 'undo' | 'redo') => void) => () => void;
   onFileSave: (callback: () => void) => () => void;
-  onSaveAllAndQuit: (callback: () => void) => () => void;
+  onSaveAllAndQuit: (callback: () => Promise<boolean>) => () => void;
   onFormatText: (callback: (format: string) => void) => () => void;
   onToggleWordWrap: (callback: () => void) => () => void;
   onCloseTab: (callback: () => void) => () => void;
@@ -114,6 +127,8 @@ export interface ElectronAPI {
   getPathForFile: (file: File) => string;
   showUnsavedDialog: (filename: string) => Promise<IPCResult<{ response: 'save' | 'dont-save' | 'cancel' }>>;
   revealInFinder: (filePath: string) => Promise<IPCResult<void>>;
+  recognizeImageText: (png: Uint8Array) => Promise<IPCResult<ImageTextLine[]>>;
+  imageMenu: (x: number, y: number, textSelected: boolean) => Promise<IPCResult<void>>;
   readImageFile: (imagePath: string, markdownFilePath: string) => Promise<IPCResult<{ dataUri: string }>>;
   copyImageToDocument: (imagePath: string, markdownFilePath: string) => Promise<IPCResult<{ relativePath: string }>>;
   saveImageFromData: (imageData: string, markdownFilePath: string) => Promise<IPCResult<{ relativePath: string }>>;

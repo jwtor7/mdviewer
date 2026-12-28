@@ -26,7 +26,7 @@ export interface UseDragDropConfig {
   /** Close a tab/document */
   closeDocument: (id: string) => void;
   /** Update content of active document */
-  updateContent: (content: string) => void;
+  updateContent?: (content: string) => void;
   /** Show error/info notification */
   showError: (message: string, type?: 'error' | 'info') => void;
 }
@@ -257,7 +257,10 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
     });
 
     // Handle image file drops
-    if (imageFiles.length > 0) {
+    if (imageFiles.length && !updateContent) {
+      showError('Switch to Editable to insert an image.', 'info');
+    }
+    if (imageFiles.length && updateContent) {
       // Check if document is saved
       if (!activeDoc.filePath) {
         showError('Please save the document before embedding images');
@@ -375,8 +378,8 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
         const existing = findDocumentByPath(filePath);
 
         if (existing) {
-          // Update existing document
-          updateExistingDocument(existing.id, { content });
+          // Dropping an already open file must not discard pending edits.
+          if (!existing.dirty && existing.content !== content) updateExistingDocument(existing.id, { content });
           setActiveTabId(existing.id);
         } else {
           // Add new document

@@ -34,6 +34,7 @@ export const THEME_MODES = {
 
 export const VIEW_MODES = {
   RENDERED: 'rendered',
+  EDITABLE: 'editable',
   RAW: 'raw',
   SPLIT: 'split',
   TEXT: 'text',
@@ -121,6 +122,7 @@ export const FILE_INTEGRITY = {
 
 // Image Embedding Configuration
 export const IMAGE_CONFIG = {
+  OCR_MAX_EDGE: 2048,
   // Allowed image file extensions for embedding
   ALLOWED_IMAGE_EXTENSIONS: ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp'] as const,
   // Maximum image file size (10MB)

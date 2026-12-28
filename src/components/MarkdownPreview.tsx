@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useRef, useMemo, useCallback } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
+import PreviewImage from './PreviewImage';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import rehypeHighlight from 'rehype-highlight';
@@ -7,7 +8,9 @@ import type { Components } from 'react-markdown';
 import { ThemeMode, IMAGE_CONFIG } from '../constants/index.js';
 import CodeBlock from './CodeBlock';
 import MermaidDiagram from './MermaidDiagram';
-import { replaceTextContent, toggleTaskCheckbox } from '../utils/textEditing';
+import { toggleTaskCheckbox } from '../utils/textEditing';
+import { useInlineEditing } from '../hooks/useInlineEditing';
+import { markEditable, prepareEmptyTask, type EditRegion, type PreviewNode as HastNode } from '../utils/inlineMarkdown';
 import { createRehypeSpeakingHighlight } from '../utils/rehypeSpeakingHighlight';
 import { markdownImage } from '../utils/markdownImage';
 
@@ -18,7 +21,7 @@ export interface MarkdownPreviewProps {
   caseSensitive?: boolean;
   currentMatchIndex?: number;
   filePath?: string;
-  onContentChange?: (content: string) => void;
+  onContentChange?: (content: string, separate?: boolean) => void;
   speakingOffsetStart?: number | null;
   speakingOffsetEnd?: number | null;
   /**
@@ -28,14 +31,6 @@ export interface MarkdownPreviewProps {
    */
   onBlockAnchor?: (offset: number) => void;
 }
-
-type HastNode = {
-  type: string;
-  value?: string;
-  tagName?: string;
-  children?: HastNode[];
-  properties?: Record<string, unknown>;
-};
 
 type HighlightOptions = {
   searchTerm: string;
@@ -48,9 +43,17 @@ const MAX_INLINE_IMAGE_LENGTH = 1024 * 1024;
 const MAX_CACHED_IMAGES = 10;
 const MAX_SEARCH_HIGHLIGHTS = 500;
 
-const limitPreviewImages = () => (tree: HastNode): void => {
+const sourceBlocks = new Set(['p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'th', 'blockquote']);
+
+const preparePreview = (source: string, editable: boolean) => () => (tree: HastNode): void => {
   let imageCount = 0;
   const visit = (node: HastNode): void => {
+    // Reading anchors and narration highlights are independent of editability.
+    if (node.position && node.tagName && sourceBlocks.has(node.tagName)) {
+      node.properties ??= {};
+      node.properties['data-source-start'] = node.position.start.offset;
+      node.properties['data-source-end'] = node.position.end.offset;
+    }
     if (node.type === 'element' && node.tagName === 'img') {
       imageCount++;
       const src = node.properties?.src;
@@ -63,8 +66,18 @@ const limitPreviewImages = () => (tree: HastNode): void => {
         delete node.children;
       }
     }
+    if (node.tagName === 'li') prepareEmptyTask(node, source);
     node.children?.forEach(visit);
+    if (editable) markEditable(node, source);
   };
+  if (editable && !source.trim()) {
+    const point = { offset: source.length };
+    const position = { start: point, end: point };
+    tree.children = [{
+      tagName: 'p', properties: {}, type: 'element', position,
+      children: [{ type: 'text', value: '', position }],
+    }];
+  }
   visit(tree);
 };
 
@@ -158,40 +171,31 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
     imageCache.current.clear();
   }, [filePath]);
 
-  // Handler for inline text editing - syncs on blur to avoid re-render focus loss
-  const handleTextEdit = useCallback((e: React.FocusEvent<HTMLElement>) => {
-    if (!onContentChange || !content) return;
-
-    const element = e.currentTarget;
-    const start = parseInt(element.dataset.sourceStart || '0');
-    const end = parseInt(element.dataset.sourceEnd || '0');
-    const newText = element.textContent || '';
-
-    const originalMarkdown = content.slice(start, end);
-    const updatedMarkdown = replaceTextContent(originalMarkdown, newText);
-
-    // Only update if content actually changed
-    if (updatedMarkdown !== originalMarkdown) {
-      const newContent = content.slice(0, start) + updatedMarkdown + content.slice(end);
-      onContentChange(newContent);
-    }
-  }, [onContentChange, content]);
+  const { source, editorProps, current, revision } = useInlineEditing(content, onContentChange);
+  const editable = !!onContentChange;
+  const prepare = useMemo(() => preparePreview(source, editable), [editable, source]);
 
   // Handler for toggling GFM task-list checkboxes in the rendered view
   const handleCheckboxToggle = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!onContentChange || !content) return;
+    // A checkbox click doesn't always take focus on macOS. Finish the text
+    // edit so offsets below a resized task refer to the current document.
+    const field = document.activeElement;
+    if (field instanceof HTMLElement && field.hasAttribute('data-edit-start')) field.blur();
+    if (!e.currentTarget.isConnected) return;
+    const { content: latest, change } = current.current;
+    if (!change) return;
     const li = e.currentTarget.closest('li[data-source-start]') as HTMLElement | null;
     if (!li) return;
     const start = parseInt(li.dataset.sourceStart ?? '', 10);
     const end = parseInt(li.dataset.sourceEnd ?? '', 10);
     if (Number.isNaN(start) || Number.isNaN(end)) return;
-    const updated = toggleTaskCheckbox(content, start, end);
-    if (updated !== null) onContentChange(updated);
-  }, [onContentChange, content]);
+    const updated = toggleTaskCheckbox(latest, start, end);
+    if (updated !== null) change(updated, true);
+  }, [current]);
 
   // Handler for pasting images
   const handlePaste = useCallback(async (e: React.ClipboardEvent<HTMLElement>) => {
-    if (!onContentChange || !content) return;
+    if (!onContentChange) return;
 
     if (!filePath) {
       // Check if there are files to be pasted
@@ -231,13 +235,9 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
     // Prevent default to stop browser from inserting <img src="blob:..."> which we can't save easily
     e.preventDefault();
 
-    const element = e.currentTarget;
-    const start = parseInt(element.dataset.sourceStart || '0');
-    const end = parseInt(element.dataset.sourceEnd || '0');
-
-    // We will append images to the end of the current block for simplicity
-    // A better approach would be to insert at caret, but that requires complex Selection API handling
-    // and mapping to markdown offsets.
+    const block = (e.target as HTMLElement).closest<HTMLElement>('[data-source-end]');
+    const end = Number(block?.dataset.sourceEnd ?? content.length);
+    const insertAt = block ? end + content.length - source.length : content.length;
 
     let addedMarkdown = '';
 
@@ -283,26 +283,10 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
       }
     }
 
-    if (addedMarkdown) {
-      // Insert the markdown.
-      // We replace the current block's content with: current_text + added_markdown
-      // This ensures we don't lose the text being edited + the new image.
-      // NOTE: We must be careful. handlePaste happens BEFORE the text might be updated in the DOM if we prevented default?
-      // We prevented default, so the text currently in 'element' is what was there before paste.
-      // But wait, if they were typing, element.textContent is current.
-
-      const currentText = element.textContent || '';
-      const originalMarkdown = content.slice(start, end);
-      const updatedBlockText = replaceTextContent(originalMarkdown, currentText);
-
-      // Add the image markdown
-      const newBlockContent = updatedBlockText + (updatedBlockText.endsWith('\n') ? '' : '\n') + addedMarkdown;
-
-      const newContent = content.slice(0, start) + newBlockContent + content.slice(end);
-      onContentChange(newContent);
+    if (addedMarkdown && current.current.content === content && previewRef.current) {
+      onContentChange(content.slice(0, insertAt) + '\n' + addedMarkdown + content.slice(insertAt), true);
     }
-
-  }, [onContentChange, content, filePath]);
+  }, [onContentChange, content, source, filePath, current]);
 
   // Helper to extract text content from React children (for copy button)
   const extractTextContent = useCallback((children: React.ReactNode): string => {
@@ -320,12 +304,27 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
 
   // Create components with search highlighting
   const components: Components = useMemo(() => {
+    function InlineField({ region, children }: React.PropsWithChildren<{ region: EditRegion }>) {
+      const Tag = region.code ? 'pre' : 'span';
+      const [version, redraw] = React.useReducer(n => n + 1, 0);
+      // Give an existing final newline its own caret line, just like paste.
+      // This also keeps it distinct from the editor's temporary newline.
+      const endsInBreak = region.runs[region.runs.length - 1]?.text.endsWith('\n');
+      return <Tag key={version} {...editorProps(region, redraw)}>{children}{endsInBreak && <br />}</Tag>;
+    }
+
     return {
+      span({ node, children, ...props }) {
+        const region = (node as HastNode | undefined)?.edit;
+        if (!region) return <span {...props}>{children}</span>;
+        return <InlineField key={region.runs.map(run => run.text).join('')} region={region}>{children}</InlineField>;
+      },
       // Use pre component to wrap code blocks with copy button
       pre(props) {
-        const { children, ...rest } = props;
+        const { children, node, ...rest } = props;
+        const region = (node as HastNode | undefined)?.edit;
         // Extract raw text from the code element for copying
-        const rawText = extractTextContent(children).replace(/\n$/, '');
+        const rawText = region?.runs[0].text ?? extractTextContent(children).replace(/\n$/, '');
 
         // Check if child code element has language-mermaid class
         const childArray = React.Children.toArray(children);
@@ -340,13 +339,13 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
 
         return (
           <CodeBlock raw={rawText}>
-            <pre {...rest}>{children}</pre>
+            {region ? <InlineField key={rawText} region={region}>{children}</InlineField> : <pre {...rest}>{children}</pre>}
           </CodeBlock>
         );
       },
       // Custom img component to handle relative paths
       img(props) {
-        const { src, alt, ...rest } = props;
+        const { src, alt, title } = props;
         const [dataUri, setDataUri] = React.useState<string | null>(null);
         const [loading, setLoading] = React.useState(false);
         const [error, setError] = React.useState(false);
@@ -456,13 +455,20 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
           return <span style={{ color: '#f00' }} title={src || 'Unknown image'}>⚠ Image not found: {filename}</span>;
         }
 
-        return <img src={dataUri || src} alt={alt} {...rest} />;
+        if (filePath && src && !dataUri && !/^(?:data:|https?:)/i.test(src)) return null;
+        const source = dataUri || src;
+        if (!editable && source) {
+          return <PreviewImage key={source} src={source} alt={alt} title={title} />;
+        }
+        return <img src={source} alt={alt} title={title} />;
       },
       a(props) {
-        const { href, children, ...rest } = props;
+        const { href, children } = props;
 
         const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
           e.preventDefault();
+          if (e.currentTarget.isContentEditable && !e.metaKey && !e.ctrlKey) return;
+          if (window.getSelection()?.type === 'Range') return;
           if (href && window.electronAPI?.openExternalUrl) {
             window.electronAPI.openExternalUrl(href).then((result) => {
               if (!result.success) {
@@ -480,287 +486,17 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
             onClick={handleClick}
             title={href ? `Open link: ${href}` : undefined}
             className="markdown-link"
-            {...rest}
           >
             {children}
           </a>
         );
       },
-      // Process text in paragraph elements
-      p(props) {
-        const { children, node, ...rest } = props;
-
-        // Make editable if onContentChange is provided
-        if (onContentChange && node?.position) {
-          return (
-            <p
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </p>
-          );
-        }
-
-        return <p {...rest}>{children}</p>;
-      },
-      // Process text in list items
-      li(props) {
-        const { children, node, ...rest } = props;
-
-        // Task-list items: keep non-editable (so blur-edit can't strip the
-        // checkbox marker) but carry source offsets for handleCheckboxToggle
-        const isTask = typeof rest.className === 'string' && rest.className.includes('task-list-item');
-        if (isTask && onContentChange && node?.position) {
-          return (
-            <li
-              {...rest}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-            >
-              {children}
-            </li>
-          );
-        }
-
-        // Make editable if onContentChange is provided
-        if (onContentChange && node?.position) {
-          return (
-            <li
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </li>
-          );
-        }
-
-        return <li {...rest}>{children}</li>;
-      },
-      // Process headings
-      h1(props) {
-        const { children, node, ...rest } = props;
-
-        if (onContentChange && node?.position) {
-          return (
-            <h1
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </h1>
-          );
-        }
-
-        return <h1 {...rest}>{children}</h1>;
-      },
-      h2(props) {
-        const { children, node, ...rest } = props;
-
-        if (onContentChange && node?.position) {
-          return (
-            <h2
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </h2>
-          );
-        }
-
-        return <h2 {...rest}>{children}</h2>;
-      },
-      h3(props) {
-        const { children, node, ...rest } = props;
-
-        if (onContentChange && node?.position) {
-          return (
-            <h3
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </h3>
-          );
-        }
-
-        return <h3 {...rest}>{children}</h3>;
-      },
-      h4(props) {
-        const { children, node, ...rest } = props;
-
-        if (onContentChange && node?.position) {
-          return (
-            <h4
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </h4>
-          );
-        }
-
-        return <h4 {...rest}>{children}</h4>;
-      },
-      h5(props) {
-        const { children, node, ...rest } = props;
-
-        if (onContentChange && node?.position) {
-          return (
-            <h5
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </h5>
-          );
-        }
-
-        return <h5 {...rest}>{children}</h5>;
-      },
-      h6(props) {
-        const { children, node, ...rest } = props;
-
-        if (onContentChange && node?.position) {
-          return (
-            <h6
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </h6>
-          );
-        }
-
-        return <h6 {...rest}>{children}</h6>;
-      },
-      // Process table cells
-      td(props) {
-        const { children, node, ...rest } = props;
-
-        if (onContentChange && node?.position) {
-          return (
-            <td
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </td>
-          );
-        }
-
-        return <td {...rest}>{children}</td>;
-      },
-      th(props) {
-        const { children, node, ...rest } = props;
-
-        if (onContentChange && node?.position) {
-          return (
-            <th
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </th>
-          );
-        }
-
-        return <th {...rest}>{children}</th>;
-      },
-      // Process blockquotes
-      blockquote(props) {
-        const { children, node, ...rest } = props;
-
-        if (onContentChange && node?.position) {
-          return (
-            <blockquote
-              {...rest}
-              contentEditable={true}
-              suppressContentEditableWarning={true}
-              data-source-start={node.position.start.offset}
-              data-source-end={node.position.end.offset}
-              onBlur={handleTextEdit}
-              onPaste={handlePaste}
-            >
-              {children}
-            </blockquote>
-          );
-        }
-
-        return <blockquote {...rest}>{children}</blockquote>;
-      },
-      // Process strong/em/del
-      strong(props) {
-        const { children, ...rest } = props;
-        return <strong {...rest}>{children}</strong>;
-      },
-      em(props) {
-        const { children, ...rest } = props;
-        return <em {...rest}>{children}</em>;
-      },
-      del(props) {
-        const { children, ...rest } = props;
-        return <del {...rest}>{children}</del>;
-      },
       // GFM task-list checkboxes: render interactive when editing is enabled
-      input(props) {
-        if (props.type === 'checkbox' && onContentChange) {
-          return <input {...props} disabled={false} onChange={handleCheckboxToggle} />;
-        }
-        return <input {...props} />;
+      input({ type, checked }) {
+        return <input type={type} checked={checked} disabled={!editable} onChange={editable ? handleCheckboxToggle : undefined} />;
       },
     };
-  }, [extractTextContent, filePath, onContentChange, content, handleTextEdit, handlePaste, handleCheckboxToggle]);
+  }, [extractTextContent, filePath, editable, editorProps, handleCheckboxToggle, _theme]);
 
   // Scroll to current match after render
   useEffect(() => {
@@ -804,7 +540,7 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
 
   // Delegated click listener: report the source offset of the nearest
   // enclosing block carrying data-source-start (paragraphs, headings, lists,
-  // quotes, tables — emitted by the editing-enabled component map above).
+  // quotes, tables).
   const handleAnchorClick = useCallback((e: React.MouseEvent<HTMLDivElement>): void => {
     if (!onBlockAnchor) return;
     const target = e.target as HTMLElement;
@@ -814,22 +550,38 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
     if (Number.isFinite(start)) onBlockAnchor(start);
   }, [onBlockAnchor]);
 
+  const markdown = useMemo(() => (
+    <ReactMarkdown
+      key={revision}
+      urlTransform={(url, key, node) =>
+        key === 'src' && node.tagName === 'img' && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(url)
+          ? url : defaultUrlTransform(url)}
+      remarkPlugins={[remarkGfm]}
+      rehypePlugins={[[rehypeSanitize, customSchema], prepare, rehypeHighlight, rehypeSearchHighlight, rehypeSpeakingHighlight]}
+      components={components}
+    >
+      {source}
+    </ReactMarkdown>
+  ), [revision, source, customSchema, prepare, rehypeSearchHighlight, rehypeSpeakingHighlight, components]);
+
   return (
     <div
       ref={previewRef}
       className="markdown-preview"
       role="document"
-      aria-label="Rendered markdown preview"
-      onPaste={handlePaste}
+      aria-label={editable ? 'Editable markdown preview' : 'Rendered markdown preview'}
+      onPaste={editable ? handlePaste : undefined}
+      onCopy={(event) => {
+        const selection = window.getSelection();
+        const layer = selection?.anchorNode?.parentElement?.closest('.image-text');
+        if (selection && layer?.contains(selection.focusNode)) {
+          event.preventDefault();
+          event.clipboardData.setData('text/plain', selection.toString());
+        }
+      }}
       onClick={handleAnchorClick}
     >
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeSanitize, customSchema], limitPreviewImages, rehypeHighlight, rehypeSearchHighlight, rehypeSpeakingHighlight]}
-        components={components}
-      >
-        {content}
-      </ReactMarkdown>
+      {markdown}
     </div>
   );
 });

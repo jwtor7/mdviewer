@@ -83,6 +83,8 @@ export const useFileWatcher = ({
 
         // Only update if content actually differs (avoids unnecessary re-renders
         // and handles the case where WE just saved the file)
+        const latest = documentsRef.current.find(d => d.id === doc.id);
+        if (!latest || latest.dirty || latest.filePath !== filePath || latest.content !== doc.content) return;
         if (result.data.content !== doc.content) {
           updateExistingDocument(doc.id, { content: result.data.content });
           markDocumentSaved(doc.id);

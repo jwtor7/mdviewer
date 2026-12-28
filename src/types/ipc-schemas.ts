@@ -12,6 +12,16 @@
  */
 
 import { z } from 'zod';
+import { IMAGE_CONFIG } from '../constants/index.js';
+
+export const ImageSnapshotSchema = z.instanceof(Uint8Array)
+  .refine(bytes => bytes.byteLength <= IMAGE_CONFIG.OCR_MAX_EDGE ** 2 * 5);
+
+export const ImageMenuSchema = z.object({
+  x: z.number().int().nonnegative(),
+  y: z.number().int().nonnegative(),
+  textSelected: z.boolean(),
+});
 
 // ============================================================================
 // Primitive Schemas

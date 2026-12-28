@@ -5,10 +5,23 @@ All notable changes to mdviewer are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [6.0.0] - 2026-12-28
 
 ### Added
-- Tests that render six Mermaid diagram types through the real Mermaid library and sanitizer, and check that their labels appear. They fail on the 5.7.19 blank-label bug.
+- **Editable** lets you change formatted paragraphs, headings, lists, task labels, quotes, table cells, inline code and code blocks in place. The Split preview supports the same edits.
+- **Rendered** uses Apple Vision on your Mac to make text inside images selectable. Drag across the words and press `Cmd+C`, or right-click the image and choose **Copy Image** for the whole image.
+- Regression tests check that labels survive rendering and sanitization in six Mermaid examples.
+
+### Changed
+- **Rendered** is now the default read-only view. Select and copy text across paragraphs without changing the document. To toggle a task, switch to Editable or Split.
+- `Cmd+E` cycles through Rendered, Raw, Split, Text and Editable. New blank documents still open in Raw.
+
+### Fixed
+- Undo and redo work while you type and across paragraphs, code edits and checkbox toggles. Each tab keeps its own history.
+- Editing a task label preserves the checkbox and nested tasks. Changes to nearby text preserve escaped punctuation and character references.
+- Pressing Return or pasting text that ends in a newline no longer adds an extra blank line. The code block copy button copies the current code without its Markdown fences.
+- Saving includes edits in the active block. Exporting PDF or text leaves unsaved Markdown changes marked. Dropping the same file again or receiving a delayed file update keeps pending edits intact.
+- Closing a window with unsaved changes prompts you to save. Save All writes each tab's own content. Canceling a save leaves the window open.
 
 ## [5.7.21] - 2026-12-28
 
@@ -1081,7 +1094,6 @@ Each issue received one patch increment in this batch. Only 5.7.19 is the result
 - Rendered/Raw view toggle
 - Syntax highlighting
 
-[Unreleased]: https://github.com/jwtor7/mdviewer/compare/v3.3.1...HEAD
 [3.3.1]: https://github.com/jwtor7/mdviewer/compare/v3.3.0...v3.3.1
 [3.3.0]: https://github.com/jwtor7/mdviewer/compare/v3.1.0...v3.3.0
 [3.1.0]: https://github.com/jwtor7/mdviewer/compare/v3.0.16...v3.1.0

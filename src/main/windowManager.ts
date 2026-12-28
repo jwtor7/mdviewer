@@ -20,6 +20,9 @@ declare const MAIN_WINDOW_VITE_NAME: string;
 
 let mainWindow: BrowserWindow | null = null;
 let openWindowCount = 0;
+let quitting = false;
+
+export const beginQuit = (): void => { quitting = true; };
 
 export const getMainWindow = (): BrowserWindow | null => mainWindow;
 export const setMainWindow = (window: BrowserWindow | null): void => { mainWindow = window; };
@@ -87,14 +90,12 @@ export const createMenu = (
           }
         },
         { label: 'Open Recent', submenu: recentFilesSubmenu },
-        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: (): void => {
-          if (!mainWindow || mainWindow.isDestroyed()) return;
-          mainWindow.webContents.send('close-tab');
+        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: (_, win): void => {
+          if (win instanceof BrowserWindow) win.webContents.send('close-tab');
         }},
         { type: 'separator' },
-        { label: 'Save', accelerator: 'CmdOrCtrl+S', click: (): void => {
-          if (!mainWindow || mainWindow.isDestroyed()) return;
-          mainWindow.webContents.send('file-save');
+        { label: 'Save', accelerator: 'CmdOrCtrl+S', click: (_, win): void => {
+          if (win instanceof BrowserWindow) win.webContents.send('file-save');
         }},
         { type: 'separator' },
         { role: 'quit' }
@@ -103,8 +104,18 @@ export const createMenu = (
     {
       label: 'Edit',
       submenu: [
-        { role: 'undo' },
-        { role: 'redo' },
+        {
+          label: 'Undo', accelerator: 'CmdOrCtrl+Z',
+          click: (_, win) => {
+            if (win instanceof BrowserWindow) win.webContents.send('document-history', 'undo');
+          },
+        },
+        {
+          label: 'Redo', accelerator: 'CmdOrCtrl+Shift+Z',
+          click: (_, win) => {
+            if (win instanceof BrowserWindow) win.webContents.send('document-history', 'redo');
+          },
+        },
         { type: 'separator' },
         { role: 'cut' },
         { role: 'copy' },
@@ -232,7 +243,14 @@ export const createWindow = (
     menu.popup();
   });
 
-  win.on('close', async (e) => {
+  // The renderer has already stopped this close because a tab is dirty.
+  // Cancel or a failed save must leave both the window and its history intact.
+  let confirming = false;
+  win.webContents.on('will-prevent-unload', async () => {
+    const resumeQuit = quitting;
+    quitting = false;
+    if (confirming) return;
+    confirming = true;
     try {
       const unsavedDocs = await new Promise<string[]>((resolve) => {
         const requestId = crypto.randomUUID();
@@ -265,29 +283,36 @@ export const createWindow = (
         win.webContents.send('request-unsaved-docs', { requestId });
       });
 
-      if (unsavedDocs && unsavedDocs.length > 0) {
-        e.preventDefault();
-
-        const result = await dialog.showMessageBox(win, {
-          type: 'warning',
-          buttons: ['Save All', "Don't Save", 'Cancel'],
-          defaultId: 0,
-          cancelId: 2,
-          title: 'Unsaved Changes',
-          message: 'You have ' + unsavedDocs.length + ' unsaved document(s).',
-          detail: 'Documents: ' + unsavedDocs.join(', ') + '\n\nDo you want to save them before quitting?',
-        });
-
-        if (result.response === 2) {
-          return;
-        } else if (result.response === 0) {
+      if (win.isDestroyed() || !unsavedDocs.length) return;
+      const result = await dialog.showMessageBox(win, {
+        type: 'warning',
+        buttons: [unsavedDocs.length === 1 ? 'Save' : 'Save All', "Don't Save", 'Cancel'],
+        defaultId: 0,
+        cancelId: 2,
+        title: 'Unsaved Changes',
+        message: 'Save changes before closing?',
+        detail: unsavedDocs.join(', '),
+      });
+      if (win.isDestroyed()) return;
+      if (result.response === 1) {
+        win.destroy();
+      } else if (result.response === 0) {
+        const saved = await new Promise<boolean>(resolve => {
+          win.webContents.ipc.once('save-all-result', (event, success: unknown) => {
+            resolve(event.senderFrame === win.webContents.mainFrame && success === true);
+          });
           win.webContents.send('save-all-and-quit');
-        } else {
-          win.destroy();
-        }
+        });
+        if (!saved || win.isDestroyed()) return;
+      } else {
+        return;
       }
+      if (resumeQuit) app.quit();
+      else if (!win.isDestroyed()) win.close();
     } catch (err) {
       console.error('Error checking unsaved documents:', err);
+    } finally {
+      confirming = false;
     }
   });
 

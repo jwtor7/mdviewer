@@ -20,6 +20,8 @@ export interface DocumentUpdate {
   filePath?: string | null;
   id?: string;
   wordCountGoal?: number;
+  lastSavedContent?: string;
+  dirty?: boolean;
 }
 
 export interface UseDocumentsReturn {
@@ -27,12 +29,13 @@ export interface UseDocumentsReturn {
   activeDoc: Document;
   activeTabId: string;
   setActiveTabId: (id: string) => void;
-  updateContent: (newContent: string) => void;
+  updateContent: (newContent: string, separate?: boolean) => void;
+  endHistoryGroup: () => void;
   addDocument: (doc: Partial<Document>) => string;
   updateExistingDocument: (id: string, updates: DocumentUpdate) => void;
   findDocumentByPath: (filePath: string) => Document | undefined;
   closeTab: (id: string) => void;
-  markDocumentSaved: (id: string) => void;
+  markDocumentSaved: (id: string, saved?: string) => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -53,6 +56,10 @@ export const useDocuments = (): UseDocumentsReturn => {
 
   const activeDoc = documents.find(d => d.id === activeTabId) || documents[0];
 
+  const endHistoryGroup = useCallback((): void => {
+    lastUpdateRef.current.delete(activeTabId);
+  }, [activeTabId]);
+
   // Get or initialize history for a document
   const getHistory = useCallback((docId: string): HistoryState => {
     if (!historyRef.current.has(docId)) {
@@ -61,7 +68,7 @@ export const useDocuments = (): UseDocumentsReturn => {
     return historyRef.current.get(docId)!;
   }, []);
 
-  const updateContent = useCallback((newContent: string): void => {
+  const updateContent = useCallback((newContent: string, separate = false): void => {
     const now = Date.now();
     const lastUpdate = lastUpdateRef.current.get(activeTabId) || 0;
     const history = getHistory(activeTabId);
@@ -73,13 +80,19 @@ export const useDocuments = (): UseDocumentsReturn => {
     // Only add to history if content actually changed
     if (currentContent !== newContent) {
       // Debounce: only create new history entry if enough time passed
-      if (now - lastUpdate > DEBOUNCE_MS) {
+      if (separate || !lastUpdate || now - lastUpdate > DEBOUNCE_MS) {
         // Push current state to past
         history.past = [...history.past, currentContent].slice(-MAX_HISTORY_SIZE);
       }
       // Clear future on new change (standard undo behavior)
       history.future = [];
-      lastUpdateRef.current.set(activeTabId, now);
+      if (history.past[history.past.length - 1] === newContent) {
+        // The typing group canceled itself. Do not make Undo appear to stall.
+        history.past.pop();
+        lastUpdateRef.current.delete(activeTabId);
+      } else {
+        lastUpdateRef.current.set(activeTabId, now);
+      }
     }
 
     setDocuments(prev => prev.map(doc => {
@@ -87,7 +100,7 @@ export const useDocuments = (): UseDocumentsReturn => {
         // Mark as dirty if content changed from last saved state
         const lastSaved = doc.lastSavedContent ?? doc.content;
         const isDirty = newContent !== lastSaved;
-        return { ...doc, content: newContent, dirty: isDirty };
+        return { ...doc, content: newContent, lastSavedContent: lastSaved, dirty: isDirty };
       }
       return doc;
     }));
@@ -106,6 +119,12 @@ export const useDocuments = (): UseDocumentsReturn => {
   }, []);
 
   const updateExistingDocument = useCallback((id: string, updates: DocumentUpdate): void => {
+    // Reopening or externally replacing a file starts a new undo history.
+    if (updates.content !== undefined) {
+      historyRef.current.delete(id);
+      lastUpdateRef.current.delete(id);
+      updates = { ...updates, lastSavedContent: updates.content, dirty: false };
+    }
     setDocuments(prev => prev.map(doc =>
       doc.id === id ? { ...doc, ...updates } : doc
     ));
@@ -115,10 +134,11 @@ export const useDocuments = (): UseDocumentsReturn => {
     return documents.find(d => d.filePath === filePath);
   }, [documents]);
 
-  const markDocumentSaved = useCallback((id: string): void => {
+  const markDocumentSaved = useCallback((id: string, saved?: string): void => {
+    lastUpdateRef.current.delete(id);
     setDocuments(prev => prev.map(doc => {
       if (doc.id === id) {
-        return { ...doc, dirty: false, lastSavedContent: doc.content };
+        return { ...doc, dirty: saved !== undefined && saved !== doc.content, lastSavedContent: saved ?? doc.content };
       }
       return doc;
     }));
@@ -154,6 +174,7 @@ export const useDocuments = (): UseDocumentsReturn => {
     const currentDoc = documents.find(d => d.id === activeTabId);
     const currentContent = currentDoc?.content || '';
 
+    lastUpdateRef.current.delete(activeTabId);
     // Pop from past, push current to future
     const previous = history.past[history.past.length - 1];
     history.past = history.past.slice(0, -1);
@@ -182,6 +203,7 @@ export const useDocuments = (): UseDocumentsReturn => {
     const currentDoc = documents.find(d => d.id === activeTabId);
     const currentContent = currentDoc?.content || '';
 
+    lastUpdateRef.current.delete(activeTabId);
     // Pop from future, push current to past
     const next = history.future[0];
     history.future = history.future.slice(1);
@@ -216,6 +238,7 @@ export const useDocuments = (): UseDocumentsReturn => {
     activeTabId,
     setActiveTabId,
     updateContent,
+    endHistoryGroup,
     addDocument,
     updateExistingDocument,
     findDocumentByPath,

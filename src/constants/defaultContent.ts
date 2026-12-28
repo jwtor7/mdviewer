@@ -4,6 +4,7 @@
  * Includes recent changelog and test elements for rapid testing
  */
 
+import pkg from '../../package.json';
 import changelogRaw from '../../CHANGELOG.md?raw';
 
 /**
@@ -88,7 +89,7 @@ This is a very long single line of text that should not wrap and should create a
    1. Nested numbered item
    2. Another nested item
 
-**Task List:** (click a checkbox in Rendered or Split view to toggle it)
+**Task List:** (click a checkbox in Editable or Split view to toggle it)
 - [x] Completed task with test word
 - [x] Another completed task
 - [ ] Incomplete task with test word
@@ -171,7 +172,7 @@ npm run test
 ## 🎯 Quick Testing Guide
 
 1. **Find & Replace**: Press \`Cmd+F\` to open Find & Replace panel, search for "test" (appears 50+ times)
-2. **View Modes**: Press \`Cmd+E\` to cycle through Rendered → Raw → Split → Text modes
+2. **View Modes**: Press \`Cmd+E\` to cycle through Rendered → Raw → Split → Text → Editable. Use Rendered to select text and copy images. In Editable, click a task label, paragraph or code block to edit it. Use Cmd+Z to undo and Cmd+Shift+Z to redo
 3. **Themes**: Press \`Cmd+T\` to cycle through all 5 themes
 4. **Horizontal Scrolling**: Switch to Raw view to test wide code blocks and long lines
 5. **Text Export**: Press \`Cmd+S\` and save as \`.txt\` to export plain text (markdown stripped)
@@ -180,5 +181,5 @@ npm run test
 
 ---
 
-**mdviewer v5.7.0** - Built with Electron, React, and TypeScript
+**mdviewer v${pkg.version}** - Built with Electron, React, and TypeScript
 `;

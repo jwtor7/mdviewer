@@ -4,7 +4,20 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 
+function buildImageText(destination, arch) {
+  const cpu = arch === 'x64' ? 'x86_64' : arch;
+  execFileSync('xcrun', ['swiftc', '-O', '-target', cpu + '-apple-macos12.0',
+    path.join(__dirname, 'native/ImageText.swift'), '-o', destination], { stdio: 'inherit' });
+}
+
 module.exports = {
+  hooks: {
+    preStart: async () => {
+      if (process.platform !== 'darwin') return;
+      fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });
+      buildImageText(path.join(__dirname, 'out/image-text'), process.arch);
+    },
+  },
   packagerConfig: {
     asar: true,
     appBundleId: 'ca.trustcyber.mdviewer',
@@ -18,6 +31,7 @@ module.exports = {
           const appName = fs.readdirSync(buildPath).find((e) => e.endsWith('.app'));
           if (!appName) return done(new Error(`No .app bundle in ${buildPath}`));
           const appPath = path.join(buildPath, appName);
+          buildImageText(path.join(appPath, 'Contents/MacOS/image-text'), arch);
           execFileSync('codesign', ['--force', '--deep', '--sign', '-', appPath], {
             stdio: 'inherit',
           });

@@ -1,5 +1,6 @@
 /* eslint-disable security/detect-non-literal-fs-filename */
-import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
+import { recognizeImageText } from './main/imageText.js';
+import { app, Menu, BrowserWindow, ipcMain, dialog, shell } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 import fs from 'node:fs';
@@ -22,6 +23,8 @@ import {
   ShowUnsavedDialogDataSchema,
   RevealInFinderDataSchema,
   ReadImageFileDataSchema,
+  ImageSnapshotSchema,
+  ImageMenuSchema,
   CopyImageToDocumentDataSchema,
   SaveImageFromDataSchema,
   OpenExternalUrlDataSchema,
@@ -37,6 +40,7 @@ import { startSpeech, stopSpeech, pauseSpeech, resumeSpeech, cleanupSpeech, setS
 import {
   createMenu,
   createWindow,
+  beginQuit,
   setMainWindow,
   getOpenWindowCount,
 } from './main/windowManager.js';
@@ -869,6 +873,33 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  'recognize-image-text',
+  withValidatedIPCHandler(
+    { schema: ImageSnapshotSchema, handlerName: 'recognize-image-text' },
+    recognizeImageText
+  )
+);
+
+ipcMain.handle(
+  'image-menu',
+  withValidatedIPCHandler(
+    { schema: ImageMenuSchema, handlerName: 'image-menu' },
+    ({ x, y, textSelected }, { sender }) => new Promise<void>((resolve) => {
+      const menu = Menu.buildFromTemplate([
+        ...(textSelected ? [{ label: 'Copy', role: 'copy' as const }] : []),
+        {
+          label: 'Copy Image',
+          click: () => {
+            if (!sender.isDestroyed()) sender.copyImageAt(x, y);
+          },
+        },
+      ]);
+      menu.popup({ window: BrowserWindow.fromWebContents(sender) ?? undefined, callback: resolve });
+    })
+  )
+);
+
+ipcMain.handle(
   'read-image-file',
   withValidatedIPCHandler(
     { schema: ReadImageFileDataSchema, handlerName: 'read-image-file' },
@@ -1535,6 +1566,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  beginQuit();
   cleanupSpeech();
 });
 

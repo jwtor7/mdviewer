@@ -452,7 +452,35 @@ body {
 }
 
 /* Inline editing styles */
-.markdown-preview [contenteditable="true"] {
+.markdown-preview pre.inline-code-editor {
+  white-space: pre;
+  cursor: text;
+  min-height: 1.4em;
+  padding-right: 3em;
+}
+
+.markdown-preview pre.inline-code-editor code {
+  display: inline;
+  white-space: inherit;
+  overflow: visible;
+}
+
+.markdown-preview .inline-text-editor:only-child,
+.markdown-preview .inline-text-editor:empty {
+  display: block;
+  min-width: 2em;
+  min-height: 1.3em;
+}
+
+.markdown-preview .inline-text-editor:empty::before {
+  content: 'Type here';
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.markdown-preview .inline-text-editor {
+  white-space: pre-wrap;
+  cursor: text;
   outline: none;
   transition: background-color 0.2s, box-shadow 0.2s;
   border-radius: 4px;
@@ -460,20 +488,20 @@ body {
   margin: -2px -4px;
 }
 
-.markdown-preview [contenteditable="true"]:hover {
+.markdown-preview [contenteditable="plaintext-only"]:hover {
   background-color: rgba(127, 127, 127, 0.08);
 }
 
-.markdown-preview [contenteditable="true"]:focus {
+.markdown-preview [contenteditable="plaintext-only"]:focus {
   background-color: rgba(38, 139, 210, 0.12);
   box-shadow: 0 0 0 2px rgba(38, 139, 210, 0.3);
 }
 
-[data-theme='light'] .markdown-preview [contenteditable="true"]:hover {
+[data-theme='light'] .markdown-preview [contenteditable="plaintext-only"]:hover {
   background-color: rgba(0, 0, 0, 0.05);
 }
 
-[data-theme='light'] .markdown-preview [contenteditable="true"]:focus {
+[data-theme='light'] .markdown-preview [contenteditable="plaintext-only"]:focus {
   background-color: rgba(0, 102, 204, 0.08);
   box-shadow: 0 0 0 2px rgba(0, 102, 204, 0.25);
 }
@@ -561,6 +589,62 @@ body {
   border-radius: 5px;
 }
 
+.preview-image {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+
+.preview-image img {
+  display: block;
+}
+
+.image-text {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.image-line {
+  position: absolute;
+  font: 100px/1 Arial, sans-serif;
+  white-space: pre;
+  transform-origin: top left;
+  transform: scale(0);
+  color: transparent;
+  cursor: text;
+  user-select: text;
+  pointer-events: auto;
+}
+
+.image-line::selection {
+  color: transparent;
+  background: rgb(60 145 255 / 38%);
+}
+
+.copying-document .image-text { display: none; }
+
+.image-menu-open .image-line {
+  pointer-events: none;
+}
+
+.image-menu-open img {
+  outline: 2px solid #268bd2;
+}
+
+@media (max-width: 950px) {
+  .toolbar { padding: 0 8px; }
+  .toolbar-group { gap: 4px; }
+  .toggle-container .toggle-btn { padding: 5px 8px; }
+}
+
+@media (max-width: 760px) {
+  .toolbar { height: auto; flex-wrap: wrap; padding-block: 4px; }
+  .toolbar-group { flex-wrap: wrap; }
+}
+
 .markdown-preview table {
   border-collapse: collapse;
   width: 100%;
@@ -619,12 +703,14 @@ body {
 .markdown-preview li:has(> input[type="checkbox"]) {
   list-style-type: none;
   margin-left: -1.5em;
-  display: flex;
-  align-items: flex-start;
+  position: relative;
+  padding-left: 1.5em;
 }
 
 .markdown-preview li:has(> input[type="checkbox"])>input[type="checkbox"] {
-  margin-top: 0.3em;
+  position: absolute;
+  left: 0;
+  margin: 0.3em 0 0;
 }
 
 /* Light theme checkbox adjustments */
