@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useLayoutEffect } from 'react';
 import { DEFAULT_DOCUMENT } from '../constants/index.js';
 import { createDocumentId } from '../utils/id.js';
 import type { Document } from '../types/document.js';
@@ -19,6 +19,8 @@ export interface DocumentUpdate {
   content?: string;
   filePath?: string | null;
   id?: string;
+  binding?: Document['binding'];
+  isConverted?: boolean;
   wordCountGoal?: number;
   lastSavedContent?: string;
   dirty?: boolean;
@@ -47,6 +49,20 @@ export const useDocuments = (): UseDocumentsReturn => {
   const [documents, setDocuments] = useState<Document[]>([DEFAULT_DOCUMENT]);
   const [activeTabId, setActiveTabId] = useState<string>('default');
 
+  // Keep latest documents in a ref so edit/history callbacks stay referentially stable across keystrokes
+  const documentsRef = useRef<Document[]>(documents);
+  useLayoutEffect(() => {
+    const next = new Set(documents.map(doc => doc.binding?.token));
+    const previous = new Set(documentsRef.current.map(doc => doc.binding?.token));
+    for (const token of previous) {
+      if (token && !next.has(token)) window.electronAPI?.setDocumentActive?.(token, false);
+    }
+    for (const token of next) {
+      if (token && !previous.has(token)) window.electronAPI?.setDocumentActive?.(token, true);
+    }
+    documentsRef.current = documents;
+  }, [documents]);
+
   // Per-document history state
   const historyRef = useRef<Map<string, HistoryState>>(new Map());
   const lastUpdateRef = useRef<Map<string, number>>(new Map());
@@ -74,7 +90,7 @@ export const useDocuments = (): UseDocumentsReturn => {
     const history = getHistory(activeTabId);
 
     // Get current content before update
-    const currentDoc = documents.find(d => d.id === activeTabId);
+    const currentDoc = documentsRef.current.find(d => d.id === activeTabId);
     const currentContent = currentDoc?.content || '';
 
     // Only add to history if content actually changed
@@ -104,7 +120,7 @@ export const useDocuments = (): UseDocumentsReturn => {
       }
       return doc;
     }));
-  }, [activeTabId, documents, getHistory]);
+  }, [activeTabId, getHistory]);
 
   const addDocument = useCallback((doc: Partial<Document>): string => {
     const newDoc: Document = {
@@ -113,6 +129,8 @@ export const useDocuments = (): UseDocumentsReturn => {
       content: doc.content || '',
       filePath: doc.filePath || null,
       dirty: doc.dirty,
+      binding: doc.binding,
+      isConverted: doc.isConverted,
       lastSavedContent: doc.lastSavedContent,
     };
     setDocuments(prev => [...prev, newDoc]);
@@ -133,8 +151,8 @@ export const useDocuments = (): UseDocumentsReturn => {
   }, []);
 
   const findDocumentByPath = useCallback((filePath: string): Document | undefined => {
-    return documents.find(d => d.filePath === filePath);
-  }, [documents]);
+    return documentsRef.current.find(d => d.filePath === filePath);
+  }, []);
 
   const markDocumentSaved = useCallback((id: string, saved?: string): void => {
     lastUpdateRef.current.delete(id);
@@ -173,7 +191,7 @@ export const useDocuments = (): UseDocumentsReturn => {
     const history = getHistory(activeTabId);
     if (history.past.length === 0) return;
 
-    const currentDoc = documents.find(d => d.id === activeTabId);
+    const currentDoc = documentsRef.current.find(d => d.id === activeTabId);
     const currentContent = currentDoc?.content || '';
 
     lastUpdateRef.current.delete(activeTabId);
@@ -195,14 +213,14 @@ export const useDocuments = (): UseDocumentsReturn => {
 
     // Force re-render to update canUndo/canRedo
     setHistoryVersion(v => v + 1);
-  }, [activeTabId, documents, getHistory]);
+  }, [activeTabId, getHistory]);
 
   // Redo function
   const redo = useCallback((): void => {
     const history = getHistory(activeTabId);
     if (history.future.length === 0) return;
 
-    const currentDoc = documents.find(d => d.id === activeTabId);
+    const currentDoc = documentsRef.current.find(d => d.id === activeTabId);
     const currentContent = currentDoc?.content || '';
 
     lastUpdateRef.current.delete(activeTabId);
@@ -224,7 +242,7 @@ export const useDocuments = (): UseDocumentsReturn => {
 
     // Force re-render to update canUndo/canRedo
     setHistoryVersion(v => v + 1);
-  }, [activeTabId, documents, getHistory]);
+  }, [activeTabId, getHistory]);
 
   // Computed values for UI state
   const history = getHistory(activeTabId);

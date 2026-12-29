@@ -5,7 +5,7 @@
  * Handles the save dialog, document updates, and dirty flag management.
  */
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import type { Document } from '../types/document';
 
@@ -19,7 +19,8 @@ export interface UseSaveFileProps {
 
 export interface UseSaveFileReturn {
   handleSave: () => Promise<boolean>;
-  saveDocument: (doc: Document) => Promise<boolean>;
+  handleSaveAs: () => Promise<boolean>;
+  saveDocument: (doc: Document, options?: { saveAs?: boolean }) => Promise<boolean>;
 }
 
 export const useSaveFile = ({
@@ -30,8 +31,10 @@ export const useSaveFile = ({
   showError,
 }: UseSaveFileProps): UseSaveFileReturn => {
   const latest = useRef(documents);
-  latest.current = documents;
-  const saveDocument = useCallback(async (doc: Document): Promise<boolean> => {
+  useLayoutEffect(() => { latest.current = documents; }, [documents]);
+  const queues = useRef(new Map<string, Promise<boolean>>());
+
+  const persist = useCallback(async (doc: Document, saveAs: boolean): Promise<boolean> => {
     if (!window.electronAPI?.saveFile) {
       showError('Save functionality not available');
       return false;
@@ -39,52 +42,69 @@ export const useSaveFile = ({
 
     try {
       const result = await window.electronAPI.saveFile({
-        content: doc.content,
-        filename: doc.name,
-        filePath: doc.filePath,
+        content: doc.content, filename: doc.name, filePath: doc.filePath,
+        binding: doc.binding, saveAs,
       });
-
-      if (result.success) {
-        // Show format-specific success message based on file extension
-        const filePath = result.data.filePath?.toLowerCase() || '';
-        let message = 'Markdown saved successfully!';
-        if (filePath.endsWith('.pdf')) {
-          message = 'PDF exported successfully!';
-        } else if (filePath.endsWith('.txt')) {
-          message = 'Text file saved successfully!';
-        }
-        showError(message, 'info');
-
-        // Exporting a rendered copy cannot save pending Markdown edits.
-        if (!filePath || filePath.endsWith('.pdf') || filePath.endsWith('.txt')) return false;
-
-        // Update document with new filepath and filename
-        if (result.data.filePath) {
-          const filename = result.data.filePath.split('/').pop() || 'Untitled';
-          updateExistingDocument(doc.id, {
-            filePath: result.data.filePath,
-            name: filename
-          });
-        }
-
-        // Install the saved baseline before a pending close retries unload.
-        flushSync(() => markDocumentSaved(doc.id, doc.content));
-        // A successful write only permits closing the revision that was written.
-        const current = latest.current.find(item => item.id === doc.id);
-        return current?.content === doc.content && !current.dirty;
-      } else {
-        if (result.error !== 'Cancelled') {
-          showError(result.error || 'Failed to save file');
-        }
+      if (!result.success) {
+        if (result.error !== 'Cancelled') showError(result.error || 'Failed to save file');
+        return false;
       }
+      const saved = result.data;
+      if (saved.kind === 'exported') {
+        showError(saved.format === 'pdf' ? 'PDF exported' : 'Text exported', 'info');
+        return false;
+      }
+
+      const current = latest.current.find(item => item.id === doc.id);
+      if (!current || current.filePath !== doc.filePath || current.binding?.token !== doc.binding?.token) {
+        if (saved.binding.token !== doc.binding?.token) window.electronAPI.setDocumentActive(saved.binding.token, false);
+        return false;
+      }
+      if (saved.kind === 'reloaded') {
+        if (current !== doc) {
+          showError('The draft changed during reload. Your edits were kept.');
+          return false;
+        }
+        flushSync(() => updateExistingDocument(doc.id, { content: saved.content, binding: saved.binding }));
+        showError('Reloaded from disk', 'info');
+        return false;
+      }
+
+      // Install the destination and baseline together before any queued Save or window close.
+      flushSync(() => {
+        updateExistingDocument(doc.id, {
+          name: saved.filePath.split('/').pop() || 'Untitled',
+          filePath: saved.filePath, binding: saved.binding, isConverted: false,
+        });
+        markDocumentSaved(doc.id, doc.content);
+      });
+      showError('Markdown saved', 'info');
+      const updated = latest.current.find(item => item.id === doc.id);
+      return updated?.content === doc.content && !updated.dirty;
     } catch {
       showError('Failed to save file');
+      return false;
     }
-    return false;
   }, [showError, updateExistingDocument, markDocumentSaved]);
 
+  const saveDocument = useCallback((doc: Document, options?: { saveAs?: boolean }): Promise<boolean> => {
+    const previous = queues.current.get(doc.id);
+    const run = () => {
+      const current = latest.current.find(item => item.id === doc.id);
+      // A pending Save As can change the destination. Never write an obsolete snapshot.
+      if (!current || current.content !== doc.content) return false;
+      return persist(current, !!options?.saveAs);
+    };
+    const pending = previous ? previous.then(run) : Promise.resolve(run());
+    queues.current.set(doc.id, pending);
+    return pending.finally(() => {
+      if (queues.current.get(doc.id) === pending) queues.current.delete(doc.id);
+    });
+  }, [persist]);
+
   const handleSave = useCallback(() => saveDocument(activeDoc), [saveDocument, activeDoc]);
-  return { handleSave, saveDocument };
+  const handleSaveAs = useCallback(() => saveDocument(activeDoc, { saveAs: true }), [saveDocument, activeDoc]);
+  return { handleSave, handleSaveAs, saveDocument };
 };
 
 export default useSaveFile;

@@ -10,6 +10,7 @@ export { useClipboardCopy } from './useClipboardCopy.js';
 export { useSaveFile } from './useSaveFile.js';
 export { useIPCListeners } from './useIPCListeners.js';
 export { useSplitPaneDivider } from './useSplitPaneDivider.js';
+export { useSplitScrollSync } from './useSplitScrollSync.js';
 export { useOutsideClickHandler } from './useOutsideClickHandler.js';
 export { useFileWatcher } from './useFileWatcher.js';
 export { useTextToSpeech } from './useTextToSpeech.js';
@@ -26,6 +27,7 @@ export type { UseClipboardCopyProps, UseClipboardCopyReturn } from './useClipboa
 export type { UseSaveFileProps, UseSaveFileReturn } from './useSaveFile.js';
 export type { UseIPCListenersProps } from './useIPCListeners.js';
 export type { UseSplitPaneDividerProps, UseSplitPaneDividerReturn } from './useSplitPaneDivider.js';
+export type { UseSplitScrollSyncProps } from './useSplitScrollSync.js';
 export type { UseOutsideClickHandlerProps } from './useOutsideClickHandler.js';
 export type { UseFileWatcherProps } from './useFileWatcher.js';
 export type { UseTextToSpeechResult, UseTextToSpeechOptions, SpeakOptions } from './useTextToSpeech.js';

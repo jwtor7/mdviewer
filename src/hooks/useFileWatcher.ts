@@ -7,25 +7,23 @@
  * Dirty documents are left untouched to preserve user edits.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useLayoutEffect } from 'react';
 import type { Document } from '../types/document';
 import type { DocumentUpdate } from './useDocuments';
 
 export interface UseFileWatcherProps {
   documents: Document[];
   updateExistingDocument: (id: string, updates: DocumentUpdate) => void;
-  markDocumentSaved: (id: string) => void;
 }
 
 export const useFileWatcher = ({
   documents,
   updateExistingDocument,
-  markDocumentSaved,
 }: UseFileWatcherProps): void => {
   // Use ref to access current documents in the file-changed callback
   // without re-registering the listener on every documents change
   const documentsRef = useRef(documents);
-  documentsRef.current = documents;
+  useLayoutEffect(() => { documentsRef.current = documents; }, [documents]);
 
   const watchedPathsRef = useRef<Set<string>>(new Set());
 
@@ -34,7 +32,7 @@ export const useFileWatcher = ({
     if (!window.electronAPI?.watchFile || !window.electronAPI?.unwatchFile) return;
 
     const currentPaths = new Set(
-      documents.filter(d => d.filePath).map(d => d.filePath!)
+      documents.filter(d => d.filePath && !d.isConverted).map(d => d.filePath!)
     );
 
     // Watch newly opened files
@@ -69,31 +67,36 @@ export const useFileWatcher = ({
   useEffect(() => {
     if (!window.electronAPI?.onFileChanged) return;
 
+    const reads = new Map<string, symbol>();
     const cleanup = window.electronAPI.onFileChanged(async ({ filePath }) => {
-      const docs = documentsRef.current;
-      const doc = docs.find(d => d.filePath === filePath);
-      if (!doc) return;
-
-      // Don't overwrite local edits
-      if (doc.dirty) return;
+      const clean = documentsRef.current.filter(d => d.filePath === filePath && !d.dirty && !d.isConverted);
+      if (!clean.length) return;
+      const request = Symbol();
+      reads.set(filePath, request);
 
       try {
         const result = await window.electronAPI.readFile(filePath);
-        if (!result.success) return;
+        if (!result.success || reads.get(filePath) !== request) return;
 
-        // Only update if content actually differs (avoids unnecessary re-renders
-        // and handles the case where WE just saved the file)
-        const latest = documentsRef.current.find(d => d.id === doc.id);
-        if (!latest || latest.dirty || latest.filePath !== filePath || latest.content !== doc.content) return;
-        if (result.data.content !== doc.content) {
-          updateExistingDocument(doc.id, { content: result.data.content });
-          markDocumentSaved(doc.id);
+        const { content, revision } = result.data;
+        // Save As can leave two tabs showing this path. Apply the read only
+        // to the exact clean snapshots that requested it.
+        for (const doc of clean) {
+          if (!documentsRef.current.includes(doc)) continue;
+          const binding = doc.binding && { ...doc.binding, revision };
+          if (content !== doc.content) {
+            updateExistingDocument(doc.id, { content, binding });
+          } else if (binding && doc.binding?.revision !== revision) {
+            updateExistingDocument(doc.id, { binding });
+          }
         }
       } catch {
-        // Silent fail — file may have been deleted or become inaccessible
+        // The next Save checks disk independently even if a watch read fails.
+      } finally {
+        if (reads.get(filePath) === request) reads.delete(filePath);
       }
     });
 
-    return cleanup;
-  }, [updateExistingDocument, markDocumentSaved]);
+    return () => { reads.clear(); cleanup(); };
+  }, [updateExistingDocument]);
 };

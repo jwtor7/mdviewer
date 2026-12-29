@@ -5,6 +5,34 @@ All notable changes to mdviewer are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.1.0] - 2026-12-28
+
+### Added
+- Press `Cmd+S` to save an open Markdown document in place. Use `Cmd+Shift+S` to save a new Markdown file or export PDF or plain text. Untitled and converted documents open Save As.
+- Open the document outline with `Cmd+Shift+O` in Rendered, Editable, Raw or Split. Jump to a heading by clicking it or using the arrow keys and Enter. The list scrolls independently.
+- Scroll either Split pane to follow the same section in the other. The mapping accounts for wrapped source lines and the size of each pane.
+- Use `Cmd+1` through `Cmd+8` to select a tab by position and `Cmd+9` to jump to the last one.
+- In an expanded Mermaid diagram, use `+` or `=` to zoom in, `-` to zoom out, `0` to fit and `Esc` to close.
+
+### Changed
+- The Split preview, document statistics and open outline can catch up after typing. The preview waits for the current revision before accepting edits.
+- The first window opens before recent files are checked. Menu rebuilds no longer check each path on disk.
+- Dragging Find & Replace reuses the same mouse listeners. The rate limiter's cleanup timer allows the app to quit.
+
+### Fixed
+- Save checks for external changes and offers Cancel, Save As, Reload or Overwrite. Concurrent saves run in order. Failed writes leave the original in place, and edits made during a save stay marked as unsaved.
+- Save As suggests Markdown for converted documents and protects the original. Exporting a copy leaves the draft open.
+- File commands and Wrap Lines follow the focused editor, including when its diagram window is active. The checkmark reflects that editor's preference.
+- Find counts nonoverlapping matches in the current view. Clearing the query removes highlights from both Split panes.
+- Expanded Mermaid diagrams fit after the image loads. Dragging the image pans it, and using the zoom controls leaves it in place.
+
+### Security
+- Direct Save requires a live document grant for the owning window and a checked Markdown destination. Native file selection alone grants no overwrite permission.
+- The packaged renderer allows only local scripts. Expanded Mermaid windows use a fresh nonce for scripts and styles.
+- Main-frame navigation from the renderer is blocked in production. Development permits the Vite server origin. IPC validation rejects missing or mismatched sender frames.
+- Oversized clipboard images are rejected before encoding or decoding. SVG image data uses the `.svg` extension. Concurrent pastes reserve separate filenames.
+- Search with Perplexity sends at most 1,000 Unicode code points from the selection.
+
 ## [6.0.1] - 2026-12-28
 
 ### Fixed

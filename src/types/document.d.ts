@@ -1,4 +1,8 @@
+import type { DocumentBinding } from './ipc-schemas';
+
 export interface Document {
+  binding?: DocumentBinding;
+  isConverted?: boolean;
   id: string;
   name: string;
   content: string;

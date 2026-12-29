@@ -12,6 +12,7 @@ import { toggleTaskCheckbox } from '../utils/textEditing';
 import { useInlineEditing } from '../hooks/useInlineEditing';
 import { markEditable, prepareEmptyTask, type EditRegion, type PreviewNode as HastNode } from '../utils/inlineMarkdown';
 import { createRehypeSpeakingHighlight } from '../utils/rehypeSpeakingHighlight';
+import { createMatcher, MAX_SEARCH_HIGHLIGHTS } from '../utils/search';
 import { markdownImage } from '../utils/markdownImage';
 
 export interface MarkdownPreviewProps {
@@ -20,6 +21,7 @@ export interface MarkdownPreviewProps {
   searchTerm?: string;
   caseSensitive?: boolean;
   currentMatchIndex?: number;
+  onMatchCount?: (count: number) => void;
   filePath?: string;
   onContentChange?: (content: string, separate?: boolean) => void;
   speakingOffsetStart?: number | null;
@@ -41,7 +43,6 @@ type HighlightOptions = {
 const MAX_PREVIEW_IMAGES = 20;
 const MAX_INLINE_IMAGE_LENGTH = 1024 * 1024;
 const MAX_CACHED_IMAGES = 10;
-const MAX_SEARCH_HIGHLIGHTS = 500;
 
 const sourceBlocks = new Set(['p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'th', 'blockquote']);
 
@@ -86,7 +87,7 @@ const createRehypeSearchHighlight = ({ searchTerm, caseSensitive, currentMatchIn
   return () => {
     if (!searchTerm) return undefined;
 
-    const needle = caseSensitive ? searchTerm : searchTerm.toLowerCase();
+    const find = createMatcher(searchTerm, caseSensitive);
 
     // Return the transformer
     return (tree: HastNode): void => {
@@ -111,18 +112,13 @@ const createRehypeSearchHighlight = ({ searchTerm, caseSensitive, currentMatchIn
           }
 
           const rawText = node.value;
-          const compareText = caseSensitive ? rawText : rawText.toLowerCase();
-          let index = compareText.indexOf(needle);
-
-          if (index === -1) {
-            continue;
-          }
+          const matches = find(rawText, MAX_SEARCH_HIGHLIGHTS - globalIndex);
+          if (!matches.length) continue;
 
           const parts: HastNode[] = [];
           let lastIndex = 0;
 
-          while (index !== -1) {
-            if (globalIndex >= MAX_SEARCH_HIGHLIGHTS) break;
+          for (const index of matches) {
             if (index > lastIndex) {
               parts.push({ type: 'text', value: rawText.slice(lastIndex, index) });
             }
@@ -141,7 +137,6 @@ const createRehypeSearchHighlight = ({ searchTerm, caseSensitive, currentMatchIn
 
             globalIndex++;
             lastIndex = index + searchTerm.length;
-            index = compareText.indexOf(needle, lastIndex);
           }
 
           if (lastIndex < rawText.length) {
@@ -160,7 +155,7 @@ const createRehypeSearchHighlight = ({ searchTerm, caseSensitive, currentMatchIn
   };
 };
 
-const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = '', caseSensitive = false, currentMatchIndex = 0, filePath, onContentChange, speakingOffsetStart = null, speakingOffsetEnd = null, onBlockAnchor }: MarkdownPreviewProps) => {
+const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = '', caseSensitive = false, currentMatchIndex = 0, onMatchCount, filePath, onContentChange, speakingOffsetStart = null, speakingOffsetEnd = null, onBlockAnchor }: MarkdownPreviewProps) => {
   const previewRef = useRef<HTMLDivElement>(null);
 
   // Image cache to avoid reloading the same images
@@ -242,6 +237,10 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
     let addedMarkdown = '';
 
     for (const imageFile of imageFiles) {
+      if (imageFile.size > IMAGE_CONFIG.MAX_IMAGE_FILE_SIZE) {
+        alert(`Image too large. The maximum is ${IMAGE_CONFIG.MAX_IMAGE_FILE_SIZE / (1024 * 1024)} MB.`);
+        continue;
+      }
       try {
         let sourcePath: string | null = null;
         if (window.electronAPI?.getPathForFile) {
@@ -498,6 +497,10 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
     };
   }, [extractTextContent, filePath, editable, editorProps, handleCheckboxToggle, _theme]);
 
+  React.useLayoutEffect(() => {
+    onMatchCount?.(previewRef.current?.querySelectorAll('mark.search-highlight, mark.search-highlight-current').length ?? 0);
+  }, [source, searchTerm, caseSensitive, onMatchCount]);
+
   // Scroll to current match after render
   useEffect(() => {
     if (!previewRef.current || !searchTerm) return;
@@ -506,7 +509,7 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
     if (currentMark) {
       currentMark.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [searchTerm, currentMatchIndex]);
+  }, [searchTerm, currentMatchIndex, caseSensitive, source]);
 
   // Allow safe protocols for images while still permitting relative paths
   const customSchema = useMemo(() => ({
@@ -568,6 +571,7 @@ const MarkdownPreview = memo(({ content, theme: _theme = 'dark', searchTerm = ''
     <div
       ref={previewRef}
       className="markdown-preview"
+      data-source-pending={source !== content ? true : undefined}
       role="document"
       aria-label={editable ? 'Editable markdown preview' : 'Rendered markdown preview'}
       onPaste={editable ? handlePaste : undefined}

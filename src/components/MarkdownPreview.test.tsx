@@ -89,3 +89,24 @@ describe('Inline editing', () => {
     if (selector === 'a') expect(container.querySelector('a')).toHaveAttribute('href', 'https://example.org');
   });
 });
+
+it('rejects oversized clipboard images before path lookup, FileReader or image IPC', () => {
+  const api = window.electronAPI;
+  vi.clearAllMocks();
+  const read = vi.spyOn(FileReader.prototype, 'readAsDataURL');
+  const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+  try {
+    const { container } = render(<MarkdownPreview content="note" filePath="/tmp/note.md" onContentChange={vi.fn()} />);
+    const file = new File(['x'], 'large.png', { type: 'image/png' });
+    Object.defineProperty(file, 'size', { value: 10 * 1024 * 1024 + 1 });
+    fireEvent.paste(container.querySelector('.markdown-preview')!, { clipboardData: { files: [file] } });
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('Image too large'));
+    expect(api.getPathForFile).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    expect(api.copyImageToDocument).not.toHaveBeenCalled();
+    expect(api.saveImageFromData).not.toHaveBeenCalled();
+  } finally {
+    alert.mockRestore();
+    read.mockRestore();
+  }
+});

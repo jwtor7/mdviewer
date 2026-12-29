@@ -27,79 +27,42 @@ Rendered sends a PNG snapshot of an already displayed image through validated IP
 
 The native Copy Image command uses Electron’s hit test at the click location. The renderer supplies coordinates and selection state, with no clipboard access through the image menu API.
 
-## IPC Validation
+## IPC validation
 
-### Zod Schema Validation
-All IPC handlers use Zod schemas for runtime type validation:
+The preload exposes named methods through `contextBridge`. The validated request handlers check the sender window, require a present sender frame identical to the current main frame, apply a per-window and per-handler rate limit and parse the payload. The limit is 100 calls per second. The cleanup timer runs every 60 seconds and does not keep the process alive. Event listeners such as document activation, file watching and tab acknowledgments check their frame and payload separately.
 
-```typescript
-// src/types/ipc-schemas.ts
-export const SaveFileDataSchema = z.object({
-  content: z.string(),
-  filename: z.string().min(1),
-  filePath: z.string().nullable(),
-});
-```
+The renderer uses the type inferred from `SaveFileDataSchema` in `src/types/ipc-schemas.ts`.
 
-### Validation Wrapper
-`withValidatedIPCHandler()` in `src/main/security/ipcValidation.ts` provides:
-1. Zod schema validation with descriptive error messages
-2. IPC origin validation (sender must be from known BrowserWindow)
-3. Rate limiting (prevents DoS attacks)
-4. Consistent error handling
+| Save field | Meaning |
+| --- | --- |
+| `content` | Markdown string, limited to 10,485,760 UTF-16 code units |
+| `filename` | Nonempty display name used to suggest a filename |
+| `filePath` | Current path or `null` |
+| `saveAs` | Optional boolean requesting a native picker |
+| `binding` | Optional document token and last confirmed disk revision |
 
-### Origin Validation
-`isValidIPCOrigin()` verifies every IPC request:
-- Checks sender is associated with a valid BrowserWindow
-- Confirms window is in the app's list of known windows
-- Rejects requests from destroyed or unknown windows
+## File access and Save
 
-## Rate Limiting
+`isPathSafe()` checks extensions. The open path accepts Markdown and the configured conversion formats. A selection, native drop or paste can authorize reads for the selected path and its resolved name in one window. The main process rechecks that mapping on subsequent file requests.
 
-`createRateLimiter()` in `src/main/security/rateLimiter.ts`:
-- Default: 100 calls per second per handler
-- Automatic cleanup of stale entries (every 60 seconds)
-- Prevents memory exhaustion from unique sender IDs
+Direct Save uses a separate grant. After a successful Markdown read or Markdown Save As, the main process issues a random document token. The owning renderer activates it when the tab mounts. Both the selected and resolved names must be Markdown. Tab closure and path changes retire the old token. A transferred tab gets a separate token in the destination window. Main-frame navigation clears grants.
 
-## Path Validation
+- Missing, linked, retargeted or unbound destinations require a native selection. Converted inputs default to a sibling Markdown filename. Unsupported output extensions and attempts to export over the converted source are rejected.
+- The file watcher reloads clean documents. A dirty tab keeps its changes. Direct Save compares the last confirmed revision with the file identity, modification time and bytes on disk, even when a watch event has not arrived. A mismatch requires a user decision.
+- Saves are ordered per document in the renderer and per resolved destination in the main process. Writes go to an exclusive sibling, preserve existing POSIX ownership and permission bits, flush and recheck the destination and grant before publication. On macOS the bundled helper copies access control lists and extended attributes between verified file descriptors. A helper failure stops publication. Existing destinations use rename. New destinations use a link that fails if the name is already taken. External programs do not participate in this queue.
+- The result distinguishes a saved Markdown file, a reload and a PDF or plain-text export. An export never clears unsaved Markdown changes.
 
-`isPathSafe()` in `src/main/security/pathValidation.ts`:
-- Resolves paths to absolute form (prevents `../` traversal)
-- Validates file extensions (`.md`, `.markdown` only)
-- Rejects paths with invalid extensions
+## Navigation and external links
 
-## URL Security
+The main-frame `will-navigate` handler rejects renderer-initiated navigation in production. During development it permits the Vite server origin. The window-open handler denies popups. External links go through `validateExternalUrl()`, which checks length and protocol. The allowlist contains HTTP, HTTPS and the macOS System Settings scheme. The Perplexity context-menu action uses a fixed HTTPS destination and includes at most 1,000 Unicode code points from the trimmed selection.
 
-`validateExternalUrl()` validates all external URLs before opening:
+## Content size limits
 
-**Blocked protocols:**
-- `javascript:`, `vbscript:` (code execution)
-- `file:` (local file access)
-- `data:`, `blob:` (content injection)
-- `about:`, `chrome:` (browser internals)
-
-**Allowed protocols:**
-- `https:`, `http:` only (allowlist approach)
-
-**Additional checks:**
-- URL length limit (2048 chars) prevents DoS
-- URL normalization prevents encoding bypass attacks
-
-## Content Size Limits
-
-Defined in `src/constants/index.ts`:
-
-| Limit | Value | Purpose |
-|-------|-------|---------|
-| MAX_FILE_SIZE | 50MB | File read operations |
-| MAX_IPC_CONTENT_SIZE | 10MB | IPC message payloads |
-| MAX_WINDOWS | 10 | Concurrent window limit |
-
-Renderer-side validation in `RENDERER_SECURITY.MAX_CONTENT_SIZE` (10MB) provides defense-in-depth.
+`src/constants/index.ts` defines a 50 MiB file-read limit, a 10,485,760-code-unit document limit and a 10 MiB image limit. Clipboard images are size-checked before the renderer reads them. The main process bounds the data URI before decoding and checks the decoded size. It maps `image/svg+xml` to `.svg`. The subtype allowlist classifies the input and does not authenticate the bytes. File and data pastes create images exclusively and retry name collisions.
 
 ## File Integrity Validation
 
-`validateFileIntegrity()` in `src/utils/fileValidator.ts`:
+`validateFileContent()` in `src/utils/fileValidator.ts`:
 - UTF-8 validation (manual byte-level checking)
 - BOM detection and stripping
 - Binary file detection (null bytes, control character ratio)
@@ -114,26 +77,13 @@ Renderer-side validation in `RENDERER_SECURITY.MAX_CONTENT_SIZE` (10MB) provides
 
 ## Content Security Policy
 
-### Renderer CSP
-Strict CSP enforced via `<meta>` tag:
-- `default-src 'self'`
-- `script-src 'self'`
-- `style-src 'self'` (production) or `'unsafe-inline'` (dev for HMR)
-- `img-src 'self' data: blob:`
+The source `index.html` and packaged renderer use the following policy. Vite adds inline script support only when serving development hot reload. The build checks the script directive in the emitted HTML.
 
-### PDF Export CSP
-Generated PDFs include restrictive CSP:
-- `default-src 'none'`
-- `img-src 'self' data: blob:`
-- `font-src 'self' data:`
+```text
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
+```
 
-## Security Logging
-
-All security events logged with `[SECURITY]` prefix for audit trails:
-- Rejected file extensions
-- Blocked URL protocols
-- Rate limit violations
-- IPC origin failures
+Each expanded Mermaid window generates a fresh nonce for its script and stylesheet. Its default policy is `'none'` and images use `data:`. The SVG is displayed as a base64 image. The generated PDF page also defaults to `'none'`, uses a nonce for its stylesheet, allows local and data fonts, and permits local, data and blob images.
 
 ## ESLint Security Rules
 

@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+Read [AGENTS.md](AGENTS.md) first. Its public repository rules govern staging, commits, merges and pushes.
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Workflow
@@ -190,7 +192,7 @@ Every other IPC channel uses `ipcMain.handle` wrapped in `withValidatedIPCHandle
 - Per-window IPC rate limiting (`SECURITY_CONFIG.RATE_LIMIT`)
 - Path-traversal protection via `isPathSafe`; external URLs run through `validateExternalUrl` with an allowlist of `https:`/`http:` and an explicit blocklist (`javascript:`, `vbscript:`, `file:`, `data:`, `blob:`, …)
 - `rehype-sanitize` on rendered Markdown
-- CSP in `index.html` allows `'unsafe-inline'` for script/style (required for Vite HMR in dev — production builds tolerate strict CSP)
+- The source and packaged renderer require `script-src 'self'`. Only the Vite development server injects inline script support for hot reload. The style policy permits inline styles.
 - Electron Fuses enabled in `forge.config.js` for production hardening
 - See `docs/SECURITY-MODEL.md` for the full threat model
 

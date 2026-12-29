@@ -13,7 +13,8 @@ export const useFileHandler = (
   closeTab: (id: string) => void,
   showError: (message: string) => void,
   onSave?: () => void,
-  onNewFile?: () => void
+  onNewFile?: () => void,
+  onSaveAs?: () => void
 ): void => {
   const pending = useRef<Document | null>(null);
   useEffect(() => {
@@ -40,9 +41,19 @@ export const useFileHandler = (
         const fileContent = isFileOpenData(value) ? value.content : value;
         const fileName = isFileOpenData(value) ? value.name : 'Untitled';
 
+        const binding = isFileOpenData(value) ? value.binding : undefined;
+        const metadata = {
+          ...(binding ? { binding } : {}),
+          ...(isFileOpenData(value) && value.isConverted ? { isConverted: true } : {}),
+        };
+        const decline = () => {
+          if (binding) window.electronAPI.setDocumentActive(binding.token, false);
+        };
+
         // Security: Defense-in-depth validation of content size (HIGH-2 fix)
         // Main process already validates, but renderer should also verify
         if (fileContent.length > RENDERER_SECURITY.MAX_CONTENT_LENGTH) {
+          decline();
           showError(`File too large. Maximum size is ${RENDERER_SECURITY.MAX_CONTENT_SIZE_MB}MB.`);
           return;
         }
@@ -60,21 +71,26 @@ export const useFileHandler = (
               existing.lastSavedContent !== undefined &&
               fileContent === existing.lastSavedContent
             ) {
+              decline();
               return;
             }
             const confirmReload = window.confirm(
               `"${existing.name}" has unsaved changes. Reload from disk and discard changes?`
             );
             if (!confirmReload) {
+              decline();
               return;
             }
           }
 
           // Update existing document
-          updateExistingDocument(existing.id, { content: fileContent });
+          updateExistingDocument(existing.id, {
+            content: fileContent, ...metadata,
+            ...(existing.binding && !binding ? { binding: undefined } : {}),
+          });
           setActiveTabId(existing.id);
         } else {
-          const tab = { name: fileName, content: fileContent, filePath, ...transfer };
+          const tab = { name: fileName, content: fileContent, filePath, ...metadata, ...transfer };
           const first = documents[0];
           let id: string;
           if (documents.length === 1 && first.id === 'default' && first.filePath === null &&
@@ -124,12 +140,18 @@ export const useFileHandler = (
         onSave();
       }) : null;
 
+      // Listen for file-save-as event from main process (File → Save As... menu)
+      const cleanupFileSaveAs = onSaveAs && window.electronAPI.onFileSaveAs ? window.electronAPI.onFileSaveAs(() => {
+        onSaveAs();
+      }) : null;
+
       // Cleanup listeners on unmount or dependency change
       return () => {
         cleanupFileOpen();
         cleanupFileNew();
         if (cleanupFileSave) cleanupFileSave();
+        if (cleanupFileSaveAs) cleanupFileSaveAs();
       };
     }
-  }, [addDocument, updateExistingDocument, findDocumentByPath, setActiveTabId, documents, closeTab, showError, onSave, onNewFile]);
+  }, [addDocument, updateExistingDocument, findDocumentByPath, setActiveTabId, documents, closeTab, showError, onSave, onNewFile, onSaveAs]);
 };

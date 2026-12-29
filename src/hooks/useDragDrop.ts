@@ -16,8 +16,6 @@ export interface UseDragDropConfig {
   activeDoc: Document;
   /** Add a new document tab */
   addDocument: (doc: Partial<Document>) => string;
-  /** Update an existing document */
-  updateExistingDocument: (id: string, updates: Partial<Document>) => void;
   /** Find document by file path */
   findDocumentByPath: (filePath: string) => Document | undefined;
   /** Set the active tab ID */
@@ -73,7 +71,6 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
     documents,
     activeDoc,
     addDocument,
-    updateExistingDocument,
     findDocumentByPath,
     setActiveTabId,
     reorderDocuments,
@@ -118,8 +115,7 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
 
     // Ensure filePath is included in the dragged data
     const dragData: DraggableDocument = {
-      ...doc,
-      filePath: doc.filePath || null, // Explicitly include, even if null
+      id: doc.id, name: doc.name, content: doc.content, filePath: doc.filePath,
       dragId
     };
     e.dataTransfer.setData('application/x-mdviewer-tab', JSON.stringify(dragData));
@@ -152,6 +148,7 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
     try {
       const result = await window.electronAPI.createWindowForTab({
         filePath: doc.filePath, name: doc.name, content: doc.content,
+        binding: doc.binding, isConverted: doc.isConverted,
         dirty: !!doc.dirty, lastSavedContent: doc.lastSavedContent ?? doc.content,
       });
       if (!result.success) {
@@ -250,7 +247,7 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
     const files = Array.from(e.dataTransfer.files);
 
     const markdownFiles = files.filter((file: File) =>
-      file.name.endsWith('.md') || file.name.endsWith('.markdown')
+      file.name.toLowerCase().endsWith('.md') || file.name.toLowerCase().endsWith('.markdown')
     );
 
     const convertibleFiles = files.filter((file: File) => {
@@ -320,8 +317,8 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
       })();
     }
 
-    // Handle convertible file drops (PDF, DOCX, etc.) via main process
-    convertibleFiles.forEach((file: File) => {
+    // Open every document through the same validated main-process path.
+    [...markdownFiles, ...convertibleFiles].forEach((file: File) => {
       let filePath: string | null = null;
       if (window.electronAPI?.getPathForFile) {
         try {
@@ -331,6 +328,11 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
         }
       }
       if (filePath && window.electronAPI?.openFilePath) {
+        const existing = findDocumentByPath(filePath);
+        if (existing?.dirty) {
+          setActiveTabId(existing.id);
+          return;
+        }
         window.electronAPI.openFilePath(filePath).then((result) => {
           if (!result.success) {
             showError(`Cannot open file: ${result.error}`);
@@ -340,72 +342,14 @@ export const useDragDrop = (config: UseDragDropConfig): UseDragDropReturn => {
           showError(`Cannot open file: ${message}`);
         });
       } else {
-        showError('Cannot open convertible file');
+        showError('Cannot open file');
       }
     });
 
-    // Handle markdown file drops
-    markdownFiles.forEach(async (file: File) => {
-      // Use secure method to get file path (works in Electron renderer)
-      let filePath: string | null = null;
-
-      if (window.electronAPI?.getPathForFile) {
-        try {
-          filePath = window.electronAPI.getPathForFile(file);
-        } catch (error) {
-          console.error('Failed to get path for file', error);
-        }
-      } else {
-        // Fallback for older Electron versions or dev mode if API missing
-        filePath = (file as File & { path?: string }).path || null;
-      }
-
-      if (!filePath || !window.electronAPI?.readFile) {
-        // Fallback for web/dev environment if needed, or show error
-        showError('Cannot read file path');
-        return;
-      }
-
-      try {
-        const result = await window.electronAPI.readFile(filePath);
-
-        if (!result.success) {
-          showError(result.error);
-          return;
-        }
-
-        const content = result.data.content;
-
-        // Security: Defense-in-depth validation of content size (HIGH-2 fix)
-        // Main process already validates, but renderer should also verify
-        if (content.length > RENDERER_SECURITY.MAX_CONTENT_LENGTH) {
-          showError(`File too large. Maximum size is ${RENDERER_SECURITY.MAX_CONTENT_SIZE_MB}MB.`);
-          return;
-        }
-
-        const existing = findDocumentByPath(filePath);
-
-        if (existing) {
-          // Dropping an already open file must not discard pending edits.
-          if (!existing.dirty && existing.content !== content) updateExistingDocument(existing.id, { content });
-          setActiveTabId(existing.id);
-        } else {
-          // Add new document
-          addDocument({
-            name: file.name,
-            content,
-            filePath,
-          });
-        }
-      } catch {
-        showError(`Failed to read file: ${file.name}`);
-      }
-    });
   }, [
     documents,
     activeDoc,
     addDocument,
-    updateExistingDocument,
     findDocumentByPath,
     setActiveTabId,
     updateContent,

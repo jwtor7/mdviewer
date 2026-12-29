@@ -40,6 +40,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('file-save', subscription);
     return () => ipcRenderer.removeListener('file-save', subscription);
   },
+  onFileSaveAs: (callback: () => void): (() => void) => {
+    const subscription = () => callback();
+    ipcRenderer.on('file-save-as', subscription);
+    return () => ipcRenderer.removeListener('file-save-as', subscription);
+  },
   onSaveAllAndQuit: (callback: () => Promise<boolean>): (() => void) => {
     const subscription = async () => {
       let saved = false;
@@ -57,6 +62,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('format-text', subscription);
     return () => ipcRenderer.removeListener('format-text', subscription);
   },
+  setWordWrap: value => ipcRenderer.send('word-wrap-state', value),
   onToggleWordWrap: (callback: () => void): (() => void) => {
     const subscription = () => callback();
     ipcRenderer.on('toggle-word-wrap', subscription);
@@ -82,6 +88,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.removeListener('close-tab', handler);
     };
   },
+  setDocumentActive: (token, active) => ipcRenderer.send('document-active', { token, active }),
   watchFile: (filePath: string): void => {
     ipcRenderer.send('watch-file', { filePath });
   },
@@ -103,10 +110,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('open-external-url', url),
   exportPDF: (data: { content: string; filename: string }): Promise<{ success: true; data: { filePath?: string } } | { success: false; error: string }> =>
     ipcRenderer.invoke('export-pdf', data),
-  saveFile: (data: { content: string; filename: string; filePath: string | null }): Promise<{ success: true; data: { filePath?: string } } | { success: false; error: string }> =>
-    ipcRenderer.invoke('save-file', data),
-  readFile: (filePath: string): Promise<{ success: true; data: { content: string } } | { success: false; error: string }> =>
-    ipcRenderer.invoke('read-file', { filePath }),
+  saveFile: (data) => ipcRenderer.invoke('save-file', data),
+  readFile: (filePath) => ipcRenderer.invoke('read-file', { filePath }),
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   showUnsavedDialog: (filename: string): Promise<{ success: true; data: { response: 'save' | 'dont-save' | 'cancel' } } | { success: false; error: string }> =>
     ipcRenderer.invoke('show-unsaved-dialog', { filename }),

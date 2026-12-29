@@ -1,10 +1,11 @@
-import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect, useDeferredValue } from 'react';
 import MarkdownPreview from './components/MarkdownPreview';
 import CodeEditor from './components/CodeEditor';
 import ErrorNotification from './components/ErrorNotification';
 import FindReplace from './components/FindReplace';
 import TextPreview from './components/TextPreview';
 import ReadAloudMenu from './components/ReadAloudMenu';
+import OutlinePanel from './components/OutlinePanel';
 import {
     useDocuments,
     useTheme,
@@ -19,6 +20,7 @@ import {
     useSaveFile,
     useIPCListeners,
     useSplitPaneDivider,
+    useSplitScrollSync,
     useOutsideClickHandler,
     useTextToSpeech,
     useTTSPreferences,
@@ -26,6 +28,8 @@ import {
 import { VIEW_MODES, type ViewMode } from './constants/index';
 import type { Document } from './types/document';
 import { calculateTextStats } from './utils/textCalculations';
+import { selectSource } from './utils/splitScrollSync';
+import { extractOutlineHeadings, type OutlineHeading } from './utils/outlineExtraction';
 import pkg from '../package.json';
 import './index.css';
 
@@ -72,7 +76,6 @@ const App: React.FC = () => {
         documents,
         activeDoc,
         addDocument,
-        updateExistingDocument,
         findDocumentByPath,
         setActiveTabId,
         reorderDocuments,
@@ -82,6 +85,11 @@ const App: React.FC = () => {
     });
 
     const [showFindReplace, setShowFindReplace] = useState(false);
+    const [showOutline, setShowOutline] = useState(false);
+    const outlineVisible = showOutline && viewMode !== VIEW_MODES.TEXT;
+    const toggleOutline = useCallback(() => {
+        if (viewMode !== VIEW_MODES.TEXT) setShowOutline(prev => !prev);
+    }, [viewMode]);
     const [showGoalInput, setShowGoalInput] = useState(false);
     const [goalInputValue, setGoalInputValue] = useState('');
     const [splitDividerPosition, setSplitDividerPosition] = useState(50); // percentage
@@ -89,10 +97,12 @@ const App: React.FC = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
     const [searchCurrentMatch, setSearchCurrentMatch] = useState(0);
+    const [previewMatchCount, setPreviewMatchCount] = useState(0);
     const [tabTooltip, setTabTooltip] = useState<{ text: string; x: number; y: number } | null>(null);
     const [showHeadingsMenu, setShowHeadingsMenu] = useState(false);
     const [contextMenu, setContextMenu] = useState<{ x: number; y: number; docId: string } | null>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const contentAreaRef = useRef<HTMLDivElement>(null);
     const splitViewRef = useRef<HTMLDivElement>(null);
     const headingsMenuRef = useRef<HTMLDivElement>(null);
     const contextMenuRef = useRef<HTMLDivElement>(null);
@@ -121,7 +131,7 @@ const App: React.FC = () => {
     const { handleFormat } = useTextFormatting(activeDoc.content, updateContent, textareaRef, viewMode);
 
     // Integrate useSaveFile hook
-    const { handleSave, saveDocument } = useSaveFile({
+    const { handleSave, handleSaveAs, saveDocument } = useSaveFile({
         activeDoc,
         documents,
         updateExistingDocument,
@@ -286,7 +296,7 @@ const App: React.FC = () => {
         document.title = `${dirtyPrefix}${activeDoc.name} - mdviewer`;
     }, [activeDoc.name, activeDoc.dirty]);
 
-    // Wire up file handlers (open, new, save from menu)
+    // Wire up file handlers (open, new, save, save as from menu)
     useFileHandler(
         addDocument,
         updateExistingDocument,
@@ -296,7 +306,8 @@ const App: React.FC = () => {
         closeDocument,
         showError,
         handleSave,
-        () => setViewMode(VIEW_MODES.RAW) // Switch to Raw view when File → New is triggered
+        () => setViewMode(VIEW_MODES.RAW), // Switch to Raw view when File → New is triggered
+        handleSaveAs
     );
 
     // Integrate useSplitPaneDivider hook
@@ -312,12 +323,6 @@ const App: React.FC = () => {
 
     // Handle search highlight updates from FindReplace component
     const handleRenderedHighlight = useCallback((term: string, caseSensitive: boolean, matchIndex: number): void => {
-        setSearchTerm(term);
-        setSearchCaseSensitive(caseSensitive);
-        setSearchCurrentMatch(matchIndex);
-    }, []);
-
-    const handleTextHighlight = useCallback((term: string, caseSensitive: boolean, matchIndex: number): void => {
         setSearchTerm(term);
         setSearchCaseSensitive(caseSensitive);
         setSearchCurrentMatch(matchIndex);
@@ -365,12 +370,15 @@ const App: React.FC = () => {
             });
         }, []),
         onToggleTheme: handleThemeToggle,
-        onToggleWordWrap: toggleWordWrap,
-        onSave: handleSave,
+        // Electron owns menu accelerators. Keep keyboard fallbacks for other hosts.
+        onToggleWordWrap: typeof window.electronAPI?.onToggleWordWrap === 'function' ? undefined : toggleWordWrap,
+        onSave: typeof window.electronAPI?.onFileSave === 'function' ? undefined : handleSave,
+        onSaveAs: typeof window.electronAPI?.onFileSaveAs === 'function' ? undefined : handleSaveAs,
         onFind: handleFind,
-        onUndo: () => historyAction('undo'),
+        onUndo: typeof window.electronAPI?.onDocumentHistory === 'function' ? undefined : () => historyAction('undo'),
         onRedo: () => historyAction('redo'),
-        onNew: handleNewDocument,
+        nativeRedo: typeof window.electronAPI?.onDocumentHistory === 'function',
+        onNew: typeof window.electronAPI?.onFileNew === 'function' ? undefined : handleNewDocument,
         onReadAloud: handleReadAloud,
         // Sentence/chapter/stop bindings only register while TTS is active so
         // that Cmd+Shift+←/→ and Cmd+Shift+. don't steal text-selection or
@@ -381,13 +389,74 @@ const App: React.FC = () => {
         onNextChapter: ttsStatus !== 'idle' ? handleNextChapter : undefined,
         onPrevChapter: ttsStatus !== 'idle' ? handlePrevChapter : undefined,
         onReadFromCursor: handleReadFromCursor,
+        onToggleOutline: toggleOutline,
+        onSelectTabIndex: useCallback((index: number) => {
+            if (documents.length === 0) return;
+            const targetIndex = index === 8 ? documents.length - 1 : index;
+            const target = documents.find((_, i) => i === targetIndex);
+            if (target) setActiveTabId(target.id);
+        }, [documents, setActiveTabId]),
+    });
+
+    // Only source typing can defer the editable preview. Tab, path, and inline edits
+    // must not inherit a different document's source or suspend a live caret.
+    const committedDoc = useRef(activeDoc);
+    useLayoutEffect(() => { committedDoc.current = activeDoc; }, [activeDoc]);
+    const rawEdit = useRef<{ id: string; content: string } | null>(null);
+    const changeSource = useCallback((content: string) => {
+        rawEdit.current = { id: activeDoc.id, content };
+        updateContent(content);
+    }, [activeDoc.id, updateContent]);
+    const deferredDoc = useDeferredValue(activeDoc);
+    const sameDocument = deferredDoc.id === activeDoc.id && deferredDoc.filePath === activeDoc.filePath
+        && deferredDoc.binding?.token === activeDoc.binding?.token;
+    const deferredContent = sameDocument ? deferredDoc.content : activeDoc.content;
+    const previewDoc = sameDocument && rawEdit.current?.id === activeDoc.id && rawEdit.current.content === activeDoc.content
+        ? deferredDoc : activeDoc;
+    const previewPending = previewDoc.content !== activeDoc.content;
+    const changePreview = useCallback((content: string, separate?: boolean) => {
+        if (committedDoc.current !== previewDoc) return;
+        rawEdit.current = null;
+        updateContent(content, separate);
+    }, [previewDoc, updateContent]);
+
+    // Synchronized scrolling between Raw editor and Rendered preview in Split mode
+    const jumpInSplit = useSplitScrollSync({
+        enabled: viewMode === VIEW_MODES.SPLIT,
+        wordWrap,
+        previewPending,
+        docId: activeDoc.id,
+        content: activeDoc.content,
+        textareaRef,
+        splitViewRef,
     });
 
     // Performance: Memoize text statistics
     const textStats = useMemo(
-        () => calculateTextStats(activeDoc.content),
-        [activeDoc.content]
+        () => calculateTextStats(deferredContent),
+        [deferredContent]
     );
+
+    // Memoize outline headings for quick document navigation
+    const outlineHeadings = useMemo(
+        () => outlineVisible ? extractOutlineHeadings(deferredContent) : [],
+        [deferredContent, outlineVisible]
+    );
+
+    const handleSelectHeading = useCallback((heading: OutlineHeading): void => {
+        if (activeDoc !== committedDoc.current || deferredContent !== activeDoc.content || previewPending) return;
+        if (viewMode === VIEW_MODES.SPLIT) {
+            jumpInSplit(heading.offset);
+        } else if (viewMode === VIEW_MODES.RAW && textareaRef.current) {
+            const editor = textareaRef.current;
+            editor.scrollTop = selectSource(editor, activeDoc.content, heading.offset);
+        } else if (rendered) {
+            const target = contentAreaRef.current?.querySelector<HTMLElement>(
+                `.markdown-preview:not([data-source-pending]) [data-source-start="${heading.offset}"]`
+            );
+            target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        }
+    }, [activeDoc, viewMode, rendered, deferredContent, previewPending, jumpInSplit]);
 
     const goalProgress = useMemo(() => {
         const goal = activeDoc.wordCountGoal;
@@ -533,11 +602,7 @@ const App: React.FC = () => {
     });
 
     // Watch open files for external changes and auto-reload when clean
-    useFileWatcher({
-        documents,
-        updateExistingDocument,
-        markDocumentSaved,
-    });
+    useFileWatcher({ documents, updateExistingDocument });
 
     return (
         <div
@@ -738,8 +803,8 @@ const App: React.FC = () => {
                     <button
                         className="icon-btn"
                         onClick={handleSave}
-                        title="Save As... (Markdown, PDF, or Text) (Cmd+S)"
-                        aria-label="Save document as Markdown, PDF, or Text"
+                        title="Save (Cmd+S) · Save As / Export (Cmd+Shift+S)"
+                        aria-label="Save document"
                     >
                         💾
                     </button>
@@ -751,6 +816,17 @@ const App: React.FC = () => {
                         aria-label="Open find panel"
                     >
                         🔍
+                    </button>
+
+                    <button
+                        className={`icon-btn${outlineVisible ? ' active' : ''}`}
+                        onClick={toggleOutline}
+                        disabled={viewMode === VIEW_MODES.TEXT}
+                        title="Document Outline (Cmd+Shift+O)"
+                        aria-label="Toggle document outline"
+                        aria-pressed={outlineVisible}
+                    >
+                        ≡
                     </button>
 
                     <div className="read-aloud-wrapper" ref={readAloudMenuRef}>
@@ -918,7 +994,8 @@ const App: React.FC = () => {
                 </div>
             </div>
             <div
-                className="content-area"
+                ref={contentAreaRef}
+                className={`content-area${outlineVisible ? ' has-outline' : ''}`}
                 id="content-area"
                 onFocusCapture={endHistoryGroup}
                 role="tabpanel"
@@ -932,6 +1009,14 @@ const App: React.FC = () => {
                                 : 'Markdown editor'
                 }
             >
+                {outlineVisible && (
+                    <OutlinePanel
+                        key={`outline-${activeDoc.id}`}
+                        headings={outlineHeadings}
+                        onSelectHeading={handleSelectHeading}
+                        onClose={() => setShowOutline(false)}
+                    />
+                )}
                 {showFindReplace && (
                     <FindReplace
                         content={activeDoc.content}
@@ -940,12 +1025,13 @@ const App: React.FC = () => {
                             setHighlightedContent(null);
                             setSearchTerm('');
                         }}
-                        onReplace={updateContent}
+                        onReplace={content => updateContent(content, true)}
                         textareaRef={textareaRef}
                         onHighlightedContentChange={setHighlightedContent}
                         viewMode={viewMode}
                         onRenderedHighlight={handleRenderedHighlight}
-                        onTextHighlight={handleTextHighlight}
+                        onTextHighlight={handleRenderedHighlight}
+                        previewMatchCount={previewMatchCount}
                     />
                 )}
                 {rendered ? (
@@ -956,6 +1042,7 @@ const App: React.FC = () => {
                         searchTerm={searchTerm}
                         caseSensitive={searchCaseSensitive}
                         currentMatchIndex={searchCurrentMatch}
+                        onMatchCount={showFindReplace ? setPreviewMatchCount : undefined}
                         filePath={activeDoc.filePath || undefined}
                         onContentChange={readOnly ? undefined : updateContent}
                         speakingOffsetStart={speakingOffsetStart}
@@ -976,6 +1063,7 @@ const App: React.FC = () => {
                         searchTerm={searchTerm}
                         caseSensitive={searchCaseSensitive}
                         currentMatchIndex={searchCurrentMatch}
+                        onMatchCount={showFindReplace ? setPreviewMatchCount : undefined}
                     />
                 ) : (
                     <div ref={splitViewRef} className="split-view">
@@ -983,7 +1071,7 @@ const App: React.FC = () => {
                             <CodeEditor
                                 ref={textareaRef}
                                 content={activeDoc.content}
-                                onChange={updateContent}
+                                onChange={changeSource}
                                 highlightedContent={highlightedContent}
                                 wordWrap={wordWrap}
                             />
@@ -992,16 +1080,16 @@ const App: React.FC = () => {
                             className="split-divider"
                             onMouseDown={handleDividerMouseDown}
                         />
-                        <div className="split-pane split-pane-right">
+                        <div className="split-pane split-pane-right" inert={previewPending} aria-busy={previewPending}>
                             <MarkdownPreview
                                 key={activeDoc.id}
-                                content={activeDoc.content}
+                                content={previewDoc.content}
                                 theme={theme}
                                 searchTerm={searchTerm}
                                 caseSensitive={searchCaseSensitive}
-                                currentMatchIndex={searchCurrentMatch}
+                                currentMatchIndex={-1}
                                 filePath={activeDoc.filePath || undefined}
-                                onContentChange={updateContent}
+                                onContentChange={changePreview}
                                 speakingOffsetStart={speakingOffsetStart}
                                 speakingOffsetEnd={speakingOffsetEnd}
                             />

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 
 export interface UseWordWrapReturn {
   wordWrap: boolean;
@@ -17,11 +17,12 @@ export const useWordWrap = (): UseWordWrapReturn => {
   // Persist to localStorage whenever wordWrap changes
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(wordWrap));
+    window.electronAPI?.setWordWrap?.(wordWrap);
   }, [wordWrap]);
 
-  const toggleWordWrap = (): void => {
+  const toggleWordWrap = useCallback(() => {
     setWordWrap(prev => !prev);
-  };
+  }, []);
 
   return {
     wordWrap,

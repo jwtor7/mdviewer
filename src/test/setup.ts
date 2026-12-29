@@ -64,11 +64,14 @@ const mockElectronAPI = {
   onFileOpen: vi.fn(() => vi.fn()), // Returns cleanup function
   onFileNew: vi.fn(() => vi.fn()),
   onFileSave: vi.fn(() => vi.fn()),
+  onFileSaveAs: vi.fn(() => vi.fn()),
   onSaveAllAndQuit: vi.fn(() => vi.fn()),
   onRequestUnsavedDocs: vi.fn(() => vi.fn()),
   onFormatText: vi.fn(() => vi.fn()),
+  setWordWrap: vi.fn(),
   onToggleWordWrap: vi.fn(() => vi.fn()),
   onCloseTab: vi.fn(() => vi.fn()),
+  setDocumentActive: vi.fn(),
   watchFile: vi.fn(),
   unwatchFile: vi.fn(),
   onFileChanged: vi.fn(() => vi.fn()),
@@ -78,8 +81,8 @@ const mockElectronAPI = {
   closeWindow: vi.fn(() => Promise.resolve()),
   openExternalUrl: vi.fn(() => Promise.resolve({ success: true, data: undefined })),
   exportPDF: vi.fn(() => Promise.resolve({ success: true, data: { filePath: '/test/path.pdf' } })),
-  saveFile: vi.fn(() => Promise.resolve({ success: true, data: { filePath: '/test/path.md' } })),
-  readFile: vi.fn(() => Promise.resolve({ success: true, data: { content: 'test content' } })),
+  saveFile: vi.fn(() => Promise.resolve({ success: true, data: { kind: 'saved', filePath: '/test/path.md', binding: { token: crypto.randomUUID(), revision: 'a'.repeat(64) } } })),
+  readFile: vi.fn(() => Promise.resolve({ success: true, data: { content: 'test content', revision: 'a'.repeat(64) } })),
   getPathForFile: vi.fn((file: File) => `/mock/path/${file.name}`),
   showUnsavedDialog: vi.fn(() => Promise.resolve({ success: true, data: { response: 'dont-save' as const } })),
   revealInFinder: vi.fn(() => Promise.resolve({ success: true, data: undefined })),
@@ -117,6 +120,7 @@ class MockResizeObserver {
 }
 
 Object.defineProperty(window, 'ResizeObserver', {
+  configurable: true,
   writable: true,
   value: MockResizeObserver,
 });

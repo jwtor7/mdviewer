@@ -1,64 +1,27 @@
-# Repo Hygiene
+# Public repository hygiene
 
-mdviewer is a public repo. To keep it safe to share, runnable on any machine, and free of personal data, the project enforces a small set of rules at commit time and in CI.
+mdviewer is public. Follow the [agent instructions](../AGENTS.md) when preparing a commit or a push. Review the file list and the actual contents. Automated checks cover specific patterns and can miss private information.
 
-## What Not to Commit
+## What belongs in Git
 
-### Absolute User Paths
+Use repository-relative paths and synthetic fixtures. Build temporary files with `os.tmpdir()` and `mkdtemp`. Use placeholders in documentation. Review screenshots, archives, sample documents and logs for usernames, local paths and embedded metadata.
 
-Don't commit absolute home paths like `/Users/yourname/...` or `/home/yourname/...`. These leak the author's machine layout and break for everyone else.
+The shared [ignore rules](../.gitignore) exclude private environment files, local npm and cloud configuration, signing keys, personal workspace settings, developer scratchpads, agent state, review reports, dependencies and build outputs. Store local reviews in `.claude/`. Only sanitized `.env.example`, `.env.sample` and `.env.template` files are eligible as environment examples. Shared repository instructions such as `AGENTS.md` and `CLAUDE.md` stay visible.
 
-Use one of these placeholders instead:
+Ignore rules take effect for untracked files. They do not remove earlier commits or untrack an existing path. Check `git ls-files -ci --exclude-standard` and use `git check-ignore -v --no-index -- <path>` to identify the matching rule. Confirm the scope with the owner before changing the index.
 
-- `/Users/john/` — the convention used in `src/hooks/useFileHandler.test.ts` for test fixtures
-- `/Users/name/` — generic placeholder used in `docs/PRD.md` for examples
-- `/tmp/` — for ephemeral files in tests or scripts
+## What the checks cover
 
-Or, better, derive the path at runtime. `scripts/install.sh` does this with `REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"`.
+| Check | Scope |
+| --- | --- |
+| `bash scripts/check-no-pii.sh` | Current working contents of tracked files |
+| `bash scripts/check-no-pii.sh -- <path> ...` | Named working files, including new ones |
+| `bash scripts/check-no-pii.sh --staged` | Added or modified index blobs, including renames. A change to the shared rules triggers a full index check. |
+| `bash scripts/check-no-pii.sh --commit <sha>` | All files in one commit, using its own ignore rules |
+| `npm run lint` | ESLint security and secret detection in `src/` |
 
-### Local IDE / Agent State
+The [scanner](../scripts/check-no-pii.cjs) checks shared exclusions in an isolated Git directory and detects absolute home paths, common AWS, GitHub and Slack credentials, and private key headers. It reports the file, line and category without printing the matching text. The few allowed usernames represent test fixtures, CI runners or documentation examples. Exit code 1 indicates a finding. Code 2 means the check could not finish.
 
-Don't commit local tooling state:
+Husky runs the staged check before a commit. GitHub Actions checks the resulting checkout on pushes and pull requests. Before a public push, inspect **every outgoing commit**, including files deleted by later commits, commit messages and author metadata. Review the exact remote and ref. Publishing requires separate authorization.
 
-- `.claude/` — Claude Code session data
-- `.idea/` — JetBrains
-- Personal `.vscode/` settings (project-wide settings are fine)
-- `.env*` — environment files
-
-The `.gitignore` covers these by default.
-
-### Secrets
-
-API keys, tokens, passwords, private keys, and credentials never go in source. The scan script checks for common patterns (AWS, GitHub, Slack, PEM-encoded keys), and `eslint-plugin-no-secrets` runs against the source tree. GitHub's secret scanning provides a final backstop on public repos.
-
-## Enforcement
-
-Three layers, same source of truth (`scripts/check-no-pii.sh`):
-
-1. **Pre-commit hook** (`.husky/pre-commit`) — blocks commits that introduce violations. Wired up automatically by `npm install` via the `prepare` script.
-2. **GitHub Actions** (`.github/workflows/repo-hygiene.yml`) — re-scans the full tree on every push and PR. Catches anything that bypassed the local hook (`git commit --no-verify`) or came from a contributor without husky installed.
-3. **Manual scan** — run `bash scripts/check-no-pii.sh` anytime. Exit 0 means clean.
-
-## Allowlist
-
-`scripts/check-no-pii.sh` has a `case` block listing accepted placeholder paths. Add a new entry there with a comment explaining why. Keeping the list short is the point — every entry is a path the scan can't catch.
-
-## Bypass
-
-If you absolutely need to commit through the hook, use `git commit --no-verify` and explain why in the commit message. Bypasses are auditable:
-
-```
-git log --grep '\[skip-hygiene\]'
-```
-
-CI will still run the scan on push, so a bypass only buys time, not exemption.
-
-## Adding New Rules
-
-To extend what's blocked:
-
-1. Edit `scripts/check-no-pii.sh` (the `HOME_PATH_RE` regex, `CRED_PATTERNS` array, or `is_allowlisted_path` function).
-2. Smoke-test locally: write a file containing the new pattern and confirm the script exits 1 on it.
-3. Update this doc if the contract changes.
-
-The script is the single source of truth. Don't duplicate patterns into the husky hook or the workflow YAML — both call the script.
+If a check fails, correct the input or resolve the scanner failure. Keep private material out of the index and reports. If a credential has already been published, treat it as exposed and arrange revocation or rotation with the owner.

@@ -79,6 +79,26 @@ describe('fileWatcher.isFileWatched', () => {
     unwatchFile(mdFile, win);
   });
 
+  it('follows repeated atomic replacements and stops notifying after unwatch', async () => {
+    const win = makeFakeWindow() as unknown as Parameters<typeof watchFile>[1];
+    const send = vi.mocked(win.webContents.send);
+    const sibling = path.join(tmpDir, 'staged.tmp');
+    watchFile(mdFile, win);
+    try {
+      for (const text of ['first', 'second']) {
+        send.mockClear();
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- Fixture paths in the test directory.
+        fs.writeFileSync(sibling, text);
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- Replace this test's document only.
+        fs.renameSync(sibling, mdFile);
+        await vi.waitFor(() => expect(send).toHaveBeenCalledWith('file-changed', { filePath: mdFile }));
+      }
+    } finally {
+      unwatchFile(mdFile, win);
+    }
+    expect(isFileWatched(mdFile)).toBe(false);
+  });
+
   it('rejects disallowed extensions (no watcher created)', () => {
     const exeFile = path.join(tmpDir, 'malicious.exe');
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test-owned filename within the private mkdtemp directory.

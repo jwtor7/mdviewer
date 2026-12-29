@@ -1,39 +1,31 @@
 import React, { memo, useMemo, useEffect, useRef } from 'react';
 import { convertMarkdownToText } from '../utils/textConverter';
 
-const MAX_SEARCH_HIGHLIGHTS = 500;
+import { createMatcher, MAX_SEARCH_HIGHLIGHTS } from '../utils/search';
 
 export interface TextPreviewProps {
   content: string;
   searchTerm?: string;
   caseSensitive?: boolean;
   currentMatchIndex?: number;
+  onMatchCount?: (count: number) => void;
 }
 
 // Helper to highlight text content with search term
 const highlightText = (text: string, searchTerm: string, caseSensitive: boolean, currentMatchIndex: number): React.ReactNode => {
   if (!searchTerm) return text;
 
-  const searchText = caseSensitive ? searchTerm : searchTerm.toLowerCase();
-  const compareText = caseSensitive ? text : text.toLowerCase();
-
-  const matches: { start: number; end: number }[] = [];
-  let index = 0;
-  while (index < compareText.length && matches.length < MAX_SEARCH_HIGHLIGHTS) {
-    const foundIndex = compareText.indexOf(searchText, index);
-    if (foundIndex === -1) break;
-    matches.push({ start: foundIndex, end: foundIndex + searchTerm.length });
-    index = foundIndex + 1;
-  }
+  const matches = createMatcher(searchTerm, caseSensitive)(text, MAX_SEARCH_HIGHLIGHTS);
 
   if (matches.length === 0) return text;
 
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
 
-  matches.forEach((match, idx) => {
-    if (match.start > lastIndex) {
-      parts.push(text.substring(lastIndex, match.start));
+  matches.forEach((start, idx) => {
+    const end = start + searchTerm.length;
+    if (start > lastIndex) {
+      parts.push(text.substring(lastIndex, start));
     }
 
     const isCurrent = idx === currentMatchIndex;
@@ -43,10 +35,10 @@ const highlightText = (text: string, searchTerm: string, caseSensitive: boolean,
         className={isCurrent ? 'search-highlight-current' : 'search-highlight'}
         data-match-index={idx}
       >
-        {text.substring(match.start, match.end)}
+        {text.substring(start, end)}
       </mark>
     );
-    lastIndex = match.end;
+    lastIndex = end;
   });
 
   if (lastIndex < text.length) {
@@ -63,7 +55,7 @@ const highlightText = (text: string, searchTerm: string, caseSensitive: boolean,
  * Uses a monospace font for consistent readability and supports scrolling
  * for large documents.
  */
-const TextPreview = memo(({ content, searchTerm = '', caseSensitive = false, currentMatchIndex = 0 }: TextPreviewProps) => {
+const TextPreview = memo(({ content, searchTerm = '', caseSensitive = false, currentMatchIndex = 0, onMatchCount }: TextPreviewProps) => {
   const previewRef = useRef<HTMLDivElement>(null);
 
   // Memoize the conversion to avoid reprocessing on every render
@@ -74,6 +66,10 @@ const TextPreview = memo(({ content, searchTerm = '', caseSensitive = false, cur
     return highlightText(plainText, searchTerm, caseSensitive, currentMatchIndex);
   }, [plainText, searchTerm, caseSensitive, currentMatchIndex]);
 
+  React.useLayoutEffect(() => {
+    onMatchCount?.(previewRef.current?.querySelectorAll('mark[data-match-index]').length ?? 0);
+  }, [highlightedContent, onMatchCount]);
+
   // Scroll to current match after render
   useEffect(() => {
     if (!previewRef.current || !searchTerm) return;
@@ -82,7 +78,7 @@ const TextPreview = memo(({ content, searchTerm = '', caseSensitive = false, cur
     if (currentMark) {
       currentMark.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [searchTerm, currentMatchIndex]);
+  }, [searchTerm, currentMatchIndex, caseSensitive, plainText]);
 
   return (
     <div

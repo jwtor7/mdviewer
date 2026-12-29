@@ -1,119 +1,111 @@
 import { app } from 'electron';
 import path from 'node:path';
-import { promises as fsPromises } from 'node:fs';
-/* eslint-disable security/detect-non-literal-fs-filename */
-import fs from 'node:fs';
+import { promises as fs } from 'node:fs';
 
-/**
- * Maximum number of recent files to store.
- */
 export const MAX_RECENT_FILES = 50;
+const CHECK_CONCURRENCY = 2;
 
-/**
- * Gets the path to the recent files storage JSON file.
- * Stored in the app's userData directory for persistence across sessions.
- */
-export const getRecentFilesPath = (): string => {
-  return path.join(app.getPath('userData'), 'recent-files.json');
+interface RecentStorage {
+  read: () => Promise<unknown>;
+  write: (paths: string[]) => Promise<void>;
+  check: (file: string) => Promise<void>;
+}
+
+const storagePath = () => path.join(app.getPath('userData'), 'recent-files.json');
+
+const storage: RecentStorage = {
+  async read() {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Fixed filename in Electron's user data directory.
+    return JSON.parse(await fs.readFile(storagePath(), 'utf8'));
+  },
+  async write(paths) {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Fixed filename in Electron's user data directory.
+    await fs.writeFile(storagePath(), JSON.stringify(paths, null, 2), { mode: 0o600 });
+  },
+  check: file => fs.access(file),
 };
 
-/**
- * Loads recent files list from persistent storage.
- * Uses async file operations to avoid blocking the main thread.
- *
- * @returns Array of recent file paths
- */
-export const loadRecentFiles = async (): Promise<string[]> => {
-  try {
-    const recentFilesPath = getRecentFilesPath();
-    // Check if file exists before reading
-    try {
-      await fsPromises.access(recentFilesPath);
-    } catch {
-      // File doesn't exist, use empty array
-      return [];
-    }
+function missing(error: unknown) {
+  return (error as NodeJS.ErrnoException)?.code === 'ENOENT';
+}
 
-    const data = await fsPromises.readFile(recentFilesPath, 'utf-8');
-    const parsed = JSON.parse(data);
-    if (Array.isArray(parsed)) {
-      return parsed.filter((file): file is string => typeof file === 'string');
+// A slow network volume must not hold up the first window or monopolize
+// the filesystem worker pool. Publish the menu before checking old entries.
+export function createRecentFiles(update: (files: string[]) => void, io: RecentStorage = storage) {
+  let files: string[] = [];
+  let loaded = false;
+  let cleared = false;
+  let checking = true;
+  const reopened = new Set<string>();
+  let writes = Promise.resolve();
+
+  function publish(persist: boolean) {
+    if (persist && loaded) {
+      const snapshot = files;
+      writes = writes.then(() => io.write(snapshot)).catch(() => {
+        console.warn('Could not save recent files.');
+      });
     }
-    return [];
-  } catch (error) {
-    console.error('Failed to load recent files:', error);
-    return [];
+    update(files);
   }
-};
 
-/**
- * Saves recent files list to persistent storage.
- * Uses async file operations with debouncing to avoid blocking the main thread.
- *
- * @param recentFiles - Array of recent file paths to save
- * @returns A promise that resolves when the save is complete
- */
-let saveRecentFilesTimeout: NodeJS.Timeout | null = null;
+  function add(file: string) {
+    if (checking) reopened.add(file);
+    files = [file, ...files.filter(existing => existing !== file)].slice(0, MAX_RECENT_FILES);
+    publish(true);
+  }
 
-export const saveRecentFiles = (recentFiles: string[]): Promise<void> => {
-  return new Promise((resolve) => {
-    // Debounce saves to avoid excessive disk writes
-    if (saveRecentFilesTimeout) {
-      clearTimeout(saveRecentFilesTimeout);
-    }
+  function clear() {
+    loaded = cleared = true;
+    files = [];
+    publish(true);
+  }
 
-    saveRecentFilesTimeout = setTimeout(async () => {
-      try {
-        const recentFilesPath = getRecentFilesPath();
-        const dir = path.dirname(recentFilesPath);
-        // Ensure directory exists
-        await fsPromises.mkdir(dir, { recursive: true });
-        await fsPromises.writeFile(recentFilesPath, JSON.stringify(recentFiles, null, 2), 'utf-8');
-      } catch (error) {
-        console.error('Failed to save recent files:', error);
-      } finally {
-        resolve();
+  async function load() {
+    try {
+      if (cleared) return;
+      const data = await io.read().catch(error => {
+        if (!missing(error)) console.warn('Could not read recent files.');
+        return [];
+      });
+      if (cleared) return;
+      const previous = new Set<string>();
+      if (Array.isArray(data)) {
+        for (const file of data) {
+          if (typeof file === 'string' && path.isAbsolute(file) && !file.includes('\0')) previous.add(file);
+          if (previous.size === MAX_RECENT_FILES) break;
+        }
       }
-    }, 500); // 500ms debounce
-  });
-};
-
-/**
- * Adds a file to the recent files list.
- * Removes duplicates and maintains max size.
- *
- * @param filePath - The file path to add to recent files
- * @param recentFiles - The current list of recent files (will be modified)
- * @returns The updated recent files array
- */
-export const addRecentFile = (filePath: string, recentFiles: string[]): string[] => {
-  // Remove if already exists (to move it to front)
-  const updated = recentFiles.filter(f => f !== filePath);
-
-  // Add to front
-  updated.unshift(filePath);
-
-  // Limit to MAX_RECENT_FILES
-  if (updated.length > MAX_RECENT_FILES) {
-    updated.splice(MAX_RECENT_FILES);
+      const changed = files.length > 0;
+      files = Array.from(new Set([...files, ...previous])).slice(0, MAX_RECENT_FILES);
+      loaded = true;
+      publish(changed);
+      const candidates = previous.values();
+      const removed = new Set<string>();
+      const worker = async () => {
+        for (const file of candidates) {
+          if (cleared) return;
+          if (reopened.has(file)) continue;
+          try {
+            await io.check(file);
+          } catch (error) {
+            if (missing(error)) removed.add(file);
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: CHECK_CONCURRENCY }, worker));
+      if (!cleared && removed.size) {
+        const remaining = files.filter(file => !removed.has(file) || reopened.has(file));
+        if (remaining.length !== files.length) {
+          files = remaining;
+          publish(true);
+        }
+      }
+    } finally {
+      checking = false;
+      reopened.clear();
+    }
   }
 
-  return updated;
-};
-
-/**
- * Filters out non-existent files from the recent files list.
- * Updates the list to remove files that no longer exist on disk.
- *
- * @param recentFiles - The list of recent file paths
- * @returns The filtered list containing only existing files
- */
-export const filterExistingFiles = (recentFiles: string[]): string[] => {
-  return recentFiles.filter(filePath => {
-    try {
-      return fs.existsSync(filePath);
-    } catch {
-      return false;
-    }
-  });
-};
+  return { load, add, clear };
+}

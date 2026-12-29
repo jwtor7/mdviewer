@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { createMatcher, MAX_SEARCH_HIGHLIGHTS, replaceAllMatches } from '../utils/search';
+import { measureEditor } from '../utils/splitScrollSync';
 import type { ViewMode } from '../constants/index';
 
 export interface FindReplaceProps {
@@ -8,13 +10,9 @@ export interface FindReplaceProps {
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   onHighlightedContentChange: (content: React.ReactNode | null) => void;
   viewMode: ViewMode;
+  previewMatchCount?: number;
   onRenderedHighlight?: (searchTerm: string, caseSensitive: boolean, currentMatchIndex: number) => void;
   onTextHighlight?: (searchTerm: string, caseSensitive: boolean, currentMatchIndex: number) => void;
-}
-
-interface Match {
-  start: number;
-  end: number;
 }
 
 const FindReplace: React.FC<FindReplaceProps> = ({
@@ -24,6 +22,7 @@ const FindReplace: React.FC<FindReplaceProps> = ({
   textareaRef,
   onHighlightedContentChange,
   viewMode,
+  previewMatchCount,
   onRenderedHighlight,
   onTextHighlight
 }) => {
@@ -31,11 +30,16 @@ const FindReplace: React.FC<FindReplaceProps> = ({
   const [replaceText, setReplaceText] = useState('');
   const [debouncedFindText, setDebouncedFindText] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [currentMatchIndex, setCurrentMatchIndex] = useState(-1);
-  const [position, setPosition] = useState({ x: window.innerWidth - 420, y: 10 });
+  const sourceMode = viewMode === 'raw' || viewMode === 'split';
+  const [index, setCurrentMatchIndex] = useState(0);
+  const matches = useMemo(() => sourceMode || previewMatchCount === undefined
+    ? createMatcher(debouncedFindText, caseSensitive)(content) : [],
+  [sourceMode, previewMatchCount, debouncedFindText, caseSensitive, content]);
+  const count = !debouncedFindText ? 0 : sourceMode ? matches.length : previewMatchCount ?? matches.length;
+  const currentMatchIndex = Math.min(index, count - 1);
+  const [position, setPosition] = useState({ x: Math.max(0, window.innerWidth - 420), y: 10 });
   const [isDragging, setIsDragging] = useState(false);
-  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const dragOffsetRef = useRef({ x: 0, y: 0 });
   const findInputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -52,181 +56,72 @@ const FindReplace: React.FC<FindReplaceProps> = ({
     return () => window.clearTimeout(timeoutId);
   }, [findText]);
 
-  // Find all matches when search text or case sensitivity changes
+  useLayoutEffect(() => {
+    setCurrentMatchIndex(0);
+  }, [debouncedFindText, caseSensitive, content, viewMode]);
+
+  // Raw and Split navigate source matches. Bound the number of React nodes
+  // without truncating the source count or the scope of Replace All.
   useEffect(() => {
-    if (!debouncedFindText) {
-      setMatches([]);
-      setCurrentMatchIndex(-1);
+    if (!sourceMode || !matches.length) {
+      onHighlightedContentChange(null);
       return;
     }
+    const parts: React.ReactNode[] = [];
+    const first = Math.max(0, currentMatchIndex - MAX_SEARCH_HIGHLIGHTS / 2);
+    let last = 0;
+    matches.slice(first, first + MAX_SEARCH_HIGHLIGHTS).forEach((start, i) => {
+      if (start > last) parts.push(content.slice(last, start));
+      last = start + debouncedFindText.length;
+      parts.push(
+        <mark key={start} className={first + i === currentMatchIndex ? 'current-match' : ''}>
+          {content.slice(start, last)}
+        </mark>
+      );
+    });
+    parts.push(content.slice(last));
+    onHighlightedContentChange(<>{parts}</>);
+  }, [matches, currentMatchIndex, content, debouncedFindText, onHighlightedContentChange, sourceMode]);
 
-    const foundMatches: Match[] = [];
-    const searchText = caseSensitive ? debouncedFindText : debouncedFindText.toLowerCase();
-    const searchContent = caseSensitive ? content : content.toLowerCase();
-
-    let index = 0;
-    while (index < searchContent.length) {
-      const foundIndex = searchContent.indexOf(searchText, index);
-      if (foundIndex === -1) break;
-
-      foundMatches.push({
-        start: foundIndex,
-        end: foundIndex + debouncedFindText.length,
-      });
-      index = foundIndex + 1;
-    }
-
-    setMatches(foundMatches);
-    setCurrentMatchIndex(foundMatches.length > 0 ? 0 : -1);
-  }, [debouncedFindText, content, caseSensitive]);
-
-  // Generate highlighted content for the CodeEditor (Raw and Split views)
-  useEffect(() => {
-    if (viewMode === 'raw' || viewMode === 'split') {
-      if (!debouncedFindText || matches.length === 0) {
-        onHighlightedContentChange(null);
-        return;
-      }
-
-      // Build highlighted content with <mark> tags
-      const parts: React.ReactNode[] = [];
-      let lastIndex = 0;
-
-      matches.forEach((match, idx) => {
-        // Add text before match
-        if (match.start > lastIndex) {
-          parts.push(content.substring(lastIndex, match.start));
-        }
-
-        // Add highlighted match
-        const matchText = content.substring(match.start, match.end);
-        const isCurrent = idx === currentMatchIndex;
-        parts.push(
-          <mark key={`match-${idx}`} className={isCurrent ? 'current-match' : ''}>
-            {matchText}
-          </mark>
-        );
-
-        lastIndex = match.end;
-      });
-
-      // Add remaining text
-      if (lastIndex < content.length) {
-        parts.push(content.substring(lastIndex));
-      }
-
-      onHighlightedContentChange(<>{parts}</>);
+  useLayoutEffect(() => {
+    if (viewMode === 'text') {
+      onTextHighlight?.(debouncedFindText, caseSensitive, currentMatchIndex);
     } else {
-      onHighlightedContentChange(null);
+      // In Split, only the source owns navigation. Preview markup can omit
+      // source matches (for example link destinations and code).
+      onRenderedHighlight?.(viewMode === 'raw' ? '' : debouncedFindText, caseSensitive,
+        sourceMode ? -1 : currentMatchIndex);
     }
-  }, [matches, currentMatchIndex, content, debouncedFindText, onHighlightedContentChange, viewMode]);
+  }, [debouncedFindText, caseSensitive, currentMatchIndex, sourceMode, viewMode, onRenderedHighlight, onTextHighlight]);
 
-  // Notify parent components about highlighting needs for Rendered and Text views
+  // eslint-disable-next-line security/detect-object-injection -- Index clamped to the current match list.
+  const start = matches[currentMatchIndex];
+  const end = start + debouncedFindText.length;
   useEffect(() => {
-    if (viewMode === 'rendered' || viewMode === 'editable') {
-      if (onRenderedHighlight && debouncedFindText) {
-        onRenderedHighlight(debouncedFindText, caseSensitive, currentMatchIndex);
-      }
-    } else if (viewMode === 'text') {
-      if (onTextHighlight && debouncedFindText) {
-        onTextHighlight(debouncedFindText, caseSensitive, currentMatchIndex);
-      }
-    }
-  }, [debouncedFindText, caseSensitive, currentMatchIndex, viewMode, onRenderedHighlight, onTextHighlight]);
-
-  // Scroll to current match and sync highlight layer
-  useEffect(() => {
-    if (currentMatchIndex >= 0 && matches.length > 0 && textareaRef.current) {
-      // eslint-disable-next-line security/detect-object-injection -- Numeric match index maintained by the search navigation state.
-      const match = matches[currentMatchIndex];
-      const textarea = textareaRef.current;
-
-      // Set selection without stealing focus from find input
-      textarea.setSelectionRange(match.start, match.end);
-
-      // Calculate the line position to scroll to
-      const textBeforeMatch = content.substring(0, match.start);
-      const lines = textBeforeMatch.split('\n');
-      const lineNumber = lines.length - 1;
-
-      // Get line height from computed style
-      const computedStyle = window.getComputedStyle(textarea);
-      const lineHeight = parseFloat(computedStyle.lineHeight);
-
-      // Calculate scroll position to center the match in the viewport
-      const matchScrollTop = lineNumber * lineHeight;
-      const viewportHeight = textarea.clientHeight;
-      const centeredScrollTop = matchScrollTop - (viewportHeight / 2) + (lineHeight / 2);
-
-      // Scroll to the match
-      textarea.scrollTop = Math.max(0, centeredScrollTop);
-    }
-  }, [currentMatchIndex, matches, textareaRef, content]);
+    const textarea = textareaRef.current;
+    if (!sourceMode || start === undefined || !textarea) return;
+    const [from, to] = measureEditor(textarea, content, [start, end]);
+    textarea.setSelectionRange(from.offset, to.offset);
+    textarea.scrollTop = Math.max(0, from.top - textarea.clientHeight / 2);
+  }, [start, end, sourceMode, textareaRef, content, viewMode]);
 
   const handleNext = (): void => {
-    if (matches.length === 0) return;
-    setCurrentMatchIndex((prev) => (prev + 1) % matches.length);
+    if (count) setCurrentMatchIndex((currentMatchIndex + 1) % count);
   };
 
   const handlePrevious = (): void => {
-    if (matches.length === 0) return;
-    setCurrentMatchIndex((prev) => (prev - 1 + matches.length) % matches.length);
+    if (count) setCurrentMatchIndex((currentMatchIndex + count - 1) % count);
   };
 
+  // Use the application's document history. Textarea substitution would
+  // normalize every CRLF in the document and can lose literal dollar signs.
+  const canReplace = sourceMode && start !== undefined && debouncedFindText === findText;
   const handleReplaceCurrent = (): void => {
-    // Only allow replace in Raw and Split views
-    if (viewMode !== 'raw' && viewMode !== 'split') return;
-    if (currentMatchIndex < 0 || matches.length === 0 || !textareaRef.current) return;
-
-    // eslint-disable-next-line security/detect-object-injection -- Numeric match index maintained by the search navigation state.
-    const match = matches[currentMatchIndex];
-    const textarea = textareaRef.current;
-
-    // Use Selection API to replace text while preserving undo stack
-    textarea.focus();
-    textarea.setSelectionRange(match.start, match.end);
-
-    // Try modern API first, fallback to execCommand
-    if (typeof document.execCommand === 'function') {
-      document.execCommand('insertText', false, replaceText);
-    } else {
-      // Fallback for browsers without execCommand
-      const newContent = content.substring(0, match.start) + replaceText + content.substring(match.end);
-      onReplace(newContent);
-    }
-
-    // After replacement, advance to next match
-    if (matches.length > 1) {
-      handleNext();
-    }
+    if (canReplace) onReplace(content.slice(0, start) + replaceText + content.slice(end));
   };
 
   const handleReplaceAll = (): void => {
-    // Only allow replace in Raw and Split views
-    if (viewMode !== 'raw' && viewMode !== 'split') return;
-    if (!debouncedFindText || matches.length === 0 || !textareaRef.current) return;
-
-    const textarea = textareaRef.current;
-
-    // Build the final content with all replacements
-    let newContent = content;
-    for (let i = matches.length - 1; i >= 0; i--) {
-      // eslint-disable-next-line security/detect-object-injection -- Numeric loop index bounded by the matches array length.
-      const match = matches[i];
-      newContent = newContent.substring(0, match.start) + replaceText + newContent.substring(match.end);
-    }
-
-    // Use Selection API to replace entire content while preserving undo stack
-    textarea.focus();
-    textarea.select();
-
-    // Try modern API first, fallback to direct state update
-    if (typeof document.execCommand === 'function') {
-      document.execCommand('insertText', false, newContent);
-    } else {
-      // Fallback for browsers without execCommand
-      onReplace(newContent);
-    }
+    if (canReplace) onReplace(replaceAllMatches(content, debouncedFindText, caseSensitive, replaceText));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent): void => {
@@ -249,45 +144,37 @@ const FindReplace: React.FC<FindReplaceProps> = ({
       return;
     }
 
-    setIsDragging(true);
-    setDragOffset({
+    dragOffsetRef.current = {
       x: e.clientX - position.x,
       y: e.clientY - position.y,
-    });
+    };
+    setIsDragging(true);
   };
 
-  const handleMouseMove = (e: MouseEvent): void => {
-    if (!isDragging || !panelRef.current) return;
-
-    const panelWidth = panelRef.current.offsetWidth;
-    const panelHeight = panelRef.current.offsetHeight;
-
-    // Calculate new position
-    let newX = e.clientX - dragOffset.x;
-    let newY = e.clientY - dragOffset.y;
-
-    // Keep panel within viewport bounds
-    newX = Math.max(0, Math.min(newX, window.innerWidth - panelWidth));
-    newY = Math.max(0, Math.min(newY, window.innerHeight - panelHeight));
-
-    setPosition({ x: newX, y: newY });
-  };
-
-  const handleMouseUp = (): void => {
-    setIsDragging(false);
-  };
-
-  // Add/remove mouse event listeners for dragging
+  // Add/remove mouse event listeners for dragging without re-attaching on every mousemove
   useEffect(() => {
-    if (isDragging) {
-      document.addEventListener('mousemove', handleMouseMove);
-      document.addEventListener('mouseup', handleMouseUp);
-      return () => {
-        document.removeEventListener('mousemove', handleMouseMove);
-        document.removeEventListener('mouseup', handleMouseUp);
-      };
-    }
-  }, [isDragging, dragOffset, position]);
+    if (!isDragging) return;
+
+    const handleMouseMove = (e: MouseEvent): void => {
+      if (!panelRef.current) return;
+      const panelWidth = panelRef.current.offsetWidth;
+      const panelHeight = panelRef.current.offsetHeight;
+      const newX = Math.max(0, Math.min(e.clientX - dragOffsetRef.current.x, window.innerWidth - panelWidth));
+      const newY = Math.max(0, Math.min(e.clientY - dragOffsetRef.current.y, window.innerHeight - panelHeight));
+      setPosition({ x: newX, y: newY });
+    };
+
+    const handleMouseUp = (): void => {
+      setIsDragging(false);
+    };
+
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isDragging]);
 
   // Update CSS custom properties for position (CSP-compliant)
   useEffect(() => {
@@ -333,7 +220,7 @@ const FindReplace: React.FC<FindReplaceProps> = ({
             <button
               className="find-replace-btn"
               onClick={handlePrevious}
-              disabled={matches.length === 0}
+              disabled={count === 0}
               title="Previous (Shift+Enter)"
               aria-label="Go to previous match"
             >
@@ -342,14 +229,14 @@ const FindReplace: React.FC<FindReplaceProps> = ({
             <button
               className="find-replace-btn"
               onClick={handleNext}
-              disabled={matches.length === 0}
+              disabled={count === 0}
               title="Next (Enter)"
               aria-label="Go to next match"
             >
               ↓
             </button>
             <span className="find-replace-count">
-              {matches.length > 0 ? `${currentMatchIndex + 1} of ${matches.length}` : 'No matches'}
+              {count > 0 ? `${currentMatchIndex + 1} of ${count}` : 'No matches'}
             </span>
           </div>
         </div>
@@ -368,7 +255,7 @@ const FindReplace: React.FC<FindReplaceProps> = ({
               <button
                 className="find-replace-btn"
                 onClick={handleReplaceCurrent}
-                disabled={matches.length === 0}
+                disabled={!canReplace}
                 title="Replace current match"
                 aria-label="Replace current match"
               >
@@ -377,7 +264,7 @@ const FindReplace: React.FC<FindReplaceProps> = ({
               <button
                 className="find-replace-btn"
                 onClick={handleReplaceAll}
-                disabled={matches.length === 0}
+                disabled={!canReplace}
                 title="Replace all matches"
                 aria-label="Replace all matches"
               >

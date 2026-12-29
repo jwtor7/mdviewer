@@ -40,6 +40,8 @@ const recorder = vi.hoisted(() => {
   // Defined inside hoisted factory so it's available at the top of any
   // hoisted vi.mock call.
   class MockBrowserWindow {
+    static getFocusedWindow = vi.fn<() => MockBrowserWindow | null>(() => null);
+    getParentWindow = vi.fn(() => this.args.parent ?? null);
     args: Record<string, unknown>;
     handlers: RecordedHandler[] = [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -62,7 +64,7 @@ const recorder = vi.hoisted(() => {
       this.loadFile = vi.fn();
       this.setAlwaysOnTop = vi.fn();
       this.destroy = vi.fn();
-      this.webContents = { on: vi.fn(), send: vi.fn() };
+      this.webContents = { on: vi.fn(), send: vi.fn(), ipc: { on: vi.fn() }, mainFrame: {} };
       constructorArgs.push(args);
       createdWindows.push(this);
     }
@@ -93,6 +95,7 @@ vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: vi.fn(() => '/mock'), isReady: () => true },
   BrowserWindow: recorder.MockBrowserWindow,
   Menu: {
+    getApplicationMenu: vi.fn(() => null),
     setApplicationMenu: vi.fn(),
     buildFromTemplate: vi.fn(() => ({ popup: vi.fn() })),
   },
@@ -109,7 +112,8 @@ vi.mock('./fileWatcher.js', () => ({
   unwatchAllForWindow: vi.fn(),
 }));
 
-import { createWindow } from './windowManager';
+import { dialog, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron';
+import { createWindow, createMenu, resolveTargetWindow, setMainWindow, perplexityUrl, updateWindowMenu } from './windowManager';
 
 describe('createWindow inactive option', () => {
   beforeEach(() => {
@@ -160,5 +164,94 @@ describe('createWindow inactive option', () => {
     win.triggerOnce('ready-to-show');
     expect(win.showInactive).toHaveBeenCalledTimes(1);
     expect(onOpenFile).toHaveBeenCalledWith('/tmp/file.md', win);
+  });
+});
+
+describe('Document menu routing', () => {
+  const prefs = { alwaysOnTop: false };
+  const editor = () => createWindow(prefs, vi.fn());
+  const diagram = (parent?: BrowserWindow) => new recorder.MockBrowserWindow({ parent }) as unknown as BrowserWindow;
+  function menu(open = vi.fn()) {
+    createMenu(['/tmp/note.md'], prefs, open, vi.fn(), vi.fn());
+    const template = vi.mocked(Menu.buildFromTemplate).mock.lastCall![0] as MenuItemConstructorOptions[];
+    function find(items: MenuItemConstructorOptions[], label: string): MenuItemConstructorOptions | undefined {
+      for (const item of items) {
+        if (item.label === label) return item;
+        if (Array.isArray(item.submenu)) {
+          const result = find(item.submenu, label);
+          if (result) return result;
+        }
+      }
+    }
+    return (label: string) => find(template, label)!;
+  }
+  function click(item: MenuItemConstructorOptions, win: BrowserWindow) {
+    return item.click!({} as Electron.MenuItem, win, {} as Electron.KeyboardEvent);
+  }
+  beforeEach(() => {
+    vi.clearAllMocks();
+    recorder.MockBrowserWindow.getFocusedWindow.mockReturnValue(null);
+    vi.mocked(Menu.getApplicationMenu).mockReturnValue(null);
+  });
+
+  it('routes New, Save, Save As, Wrap and Open Recent to the diagram owner', () => {
+    const first = editor();
+    const second = editor();
+    setMainWindow(first);
+    const child = diagram(second);
+    expect(resolveTargetWindow()).toBe(first);
+    recorder.MockBrowserWindow.getFocusedWindow.mockReturnValue(child as unknown as InstanceType<typeof recorder.MockBrowserWindow>);
+    expect(resolveTargetWindow()).toBe(second);
+    const open = vi.fn();
+    const item = menu(open);
+    for (const label of ['New', 'Save', 'Save As...', 'Wrap Lines', '/tmp/note.md']) click(item(label), child);
+    expect(open).toHaveBeenCalledWith('/tmp/note.md', second);
+    expect(vi.mocked(second.webContents.send).mock.calls).toEqual([
+      ['file-new'], ['file-save'], ['file-save-as'], ['toggle-word-wrap'],
+    ]);
+    expect(first.webContents.send).not.toHaveBeenCalled();
+    expect(child.webContents.send).not.toHaveBeenCalled();
+    expect(resolveTargetWindow(diagram())).toBeNull();
+    vi.spyOn(second, 'isDestroyed').mockReturnValue(true);
+    expect(resolveTargetWindow(child)).toBeNull();
+    click(item('/tmp/note.md'), child);
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it('does not redirect an open picker if its editor closes', async () => {
+    const owner = editor();
+    vi.mocked(dialog.showOpenDialog).mockImplementationOnce(async () => {
+      vi.spyOn(owner, 'isDestroyed').mockReturnValue(true);
+      return { canceled: false, filePaths: ['/tmp/example.md'] };
+    });
+    const open = vi.fn();
+    await click(menu(open)('Open...'), diagram(owner));
+    expect(dialog.showOpenDialog).toHaveBeenCalledWith(owner, expect.anything());
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('restores per-window wrapping on focus and rebuild, ignoring missing frames', () => {
+    const first = editor();
+    const second = editor();
+    setMainWindow(first);
+    const item = { checked: true };
+    vi.mocked(Menu.getApplicationMenu).mockReturnValue({ getMenuItemById: () => item } as unknown as Electron.Menu);
+    const sender = first.webContents;
+    const handler = vi.mocked(sender.ipc.on).mock.calls.find(([name]) => name === 'word-wrap-state')![1];
+    handler({ sender, senderFrame: null } as Electron.IpcMainEvent, false);
+    expect(item.checked).toBe(true);
+    handler({ sender, senderFrame: sender.mainFrame } as Electron.IpcMainEvent, false);
+    expect(item.checked).toBe(false);
+    expect(menu()('Wrap Lines').checked).toBe(false);
+    updateWindowMenu(second);
+    expect(item.checked).toBe(true);
+    updateWindowMenu(diagram(first));
+    expect(item.checked).toBe(false);
+  });
+
+  it('bounds and safely encodes query characters including astral and unpaired surrogates', () => {
+    const text = 'a'.repeat(999) + '🙂';
+    expect(new URL(perplexityUrl(text + 'extra')).searchParams.get('q')).toBe(text);
+    expect(new URL(perplexityUrl('   a&b\ud800   ')).searchParams.get('q')).toBe('a&b�');
   });
 });

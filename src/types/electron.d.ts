@@ -1,4 +1,4 @@
-import type { CreateWindowForTabDataInput } from './ipc-schemas';
+import type { CreateWindowForTabDataInput, DocumentBinding, SaveFileDataInput } from './ipc-schemas';
 
 export interface ImageTextLine {
   text: string;
@@ -15,6 +15,7 @@ export interface FileOpenData {
   transfer?: Pick<CreateWindowForTabDataInput, 'dirty' | 'lastSavedContent'>;
   isConverted?: boolean;
   originalFormat?: string;
+  binding?: DocumentBinding;
 }
 
 export interface PDFExportData {
@@ -22,11 +23,12 @@ export interface PDFExportData {
   filename: string;
 }
 
-export interface SaveFileData {
-  content: string;
-  filename: string;
-  filePath: string | null;
-}
+export type SaveFileData = SaveFileDataInput;
+
+export type SaveFileResult =
+  | { kind: 'saved'; filePath: string; binding: DocumentBinding }
+  | { kind: 'reloaded'; filePath: string; binding: DocumentBinding; content: string }
+  | { kind: 'exported'; filePath: string; format: 'pdf' | 'txt' };
 
 export type IPCResult<T> =
   | { success: true; data: T }
@@ -67,6 +69,10 @@ export type IPCMessage =
   | { channel: 'export-pdf'; data: PDFExportData }
   /** Request to save file to disk */
   | { channel: 'save-file'; data: SaveFileData }
+  | { channel: 'word-wrap-state'; data: boolean }
+  | { channel: 'file-save'; data: void }
+  | { channel: 'file-save-as'; data: void }
+  | { channel: 'document-active'; data: { token: string; active: boolean } }
   /** Request to read a file securely */
   | { channel: 'read-file'; data: { filePath: string } }
   /** Show confirmation dialog for unsaved changes */
@@ -114,10 +120,13 @@ export interface ElectronAPI {
   onFileNew: (callback: () => void) => () => void;
   onDocumentHistory: (callback: (action: 'undo' | 'redo') => void) => () => void;
   onFileSave: (callback: () => void) => () => void;
+  onFileSaveAs: (callback: () => void) => () => void;
   onSaveAllAndQuit: (callback: () => Promise<boolean>) => () => void;
   onFormatText: (callback: (format: string) => void) => () => void;
+  setWordWrap: (value: boolean) => void;
   onToggleWordWrap: (callback: () => void) => () => void;
   onCloseTab: (callback: () => void) => () => void;
+  setDocumentActive: (token: string, active: boolean) => void;
   watchFile: (filePath: string) => void;
   unwatchFile: (filePath: string) => void;
   onFileChanged: (callback: (data: { filePath: string }) => void) => () => void;
@@ -126,8 +135,8 @@ export interface ElectronAPI {
   closeWindow: () => Promise<void>;
   openExternalUrl: (url: string) => Promise<IPCResult<void>>;
   exportPDF: (data: PDFExportData) => Promise<IPCResult<{ filePath?: string }>>;
-  saveFile: (data: SaveFileData) => Promise<IPCResult<{ filePath?: string }>>;
-  readFile: (filePath: string) => Promise<IPCResult<{ content: string }>>;
+  saveFile: (data: SaveFileData) => Promise<IPCResult<SaveFileResult>>;
+  readFile: (filePath: string) => Promise<IPCResult<{ content: string; revision: string }>>;
   getPathForFile: (file: File) => string;
   showUnsavedDialog: (filename: string) => Promise<IPCResult<{ response: 'save' | 'dont-save' | 'cancel' }>>;
   revealInFinder: (filePath: string) => Promise<IPCResult<void>>;

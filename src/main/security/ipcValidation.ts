@@ -11,7 +11,7 @@
  * IPC handlers into a reusable wrapper function.
  */
 
-import { BrowserWindow, IpcMainInvokeEvent } from 'electron';
+import { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 import { z, ZodSchema, ZodError } from 'zod';
 import { SECURITY_CONFIG } from '../../constants/index.js';
 import { createRateLimiter } from './rateLimiter.js';
@@ -77,6 +77,10 @@ const formatZodError = (error: ZodError): string => {
  * @param event - The IPC event to validate
  * @returns true if the sender is from a known window, false otherwise
  */
+export function isMainFrame(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  return !!event.senderFrame && event.senderFrame === event.sender.mainFrame;
+}
+
 export const isValidIPCOrigin = (event: IpcMainInvokeEvent): boolean => {
   try {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
@@ -91,6 +95,12 @@ export const isValidIPCOrigin = (event: IpcMainInvokeEvent): boolean => {
     const allWindows = BrowserWindow.getAllWindows();
     if (!allWindows.includes(senderWindow)) {
       console.error('IPC call from unknown window');
+      return false;
+    }
+
+    // Verify IPC originated from the main frame (not a subframe/iframe)
+    if (!isMainFrame(event)) {
+      console.error('IPC call from missing or non-main frame');
       return false;
     }
 

@@ -20,7 +20,7 @@ export const createRateLimiter = (maxCalls: number, windowMs: number) => {
   const CLEANUP_INTERVAL = 60000; // 60 seconds
 
   // Security: Periodically remove stale entries to prevent memory leak (CRITICAL-4 fix)
-  setInterval(() => {
+  const cleanupTimer = setInterval(() => {
     const now = Date.now();
     const staleIdentifiers: string[] = [];
 
@@ -41,6 +41,7 @@ export const createRateLimiter = (maxCalls: number, windowMs: number) => {
       console.log(`Rate limiter cleanup: removed ${staleIdentifiers.length} stale entries`);
     }
   }, CLEANUP_INTERVAL);
+  cleanupTimer.unref?.();
 
   return (identifier: string): boolean => {
     const now = Date.now();

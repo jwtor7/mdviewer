@@ -1,12 +1,18 @@
 # mdviewer
 
 [![Checks](https://github.com/jwtor7/mdviewer/actions/workflows/repo-hygiene.yml/badge.svg?branch=main)](https://github.com/jwtor7/mdviewer/actions/workflows/repo-hygiene.yml)
-![Version](https://img.shields.io/badge/version-6.0.1-blue.svg)
+![Version](https://img.shields.io/badge/version-6.1.0-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 mdviewer is a Markdown viewer and editor for macOS. Open a file to read it, copy a passage or grab text from an image. Switch to **Editable** to revise the formatted document in place, or use **Split** to see how your edits change the Markdown.
 
 [View modes](#view-modes) · [Copying](#copying-text-images-and-code) · [Editing](#editing-and-saving) · [Shortcuts](#keyboard-shortcuts) · [Installation](#installation) · [Changelog](./CHANGELOG.md)
+
+## What's new in 6.1.0
+
+`Cmd+S` saves the current Markdown file in place. If the file changed on disk, you can keep your draft, save a copy, reload or explicitly overwrite the disk version. Use `Cmd+Shift+S` for Save As or export.
+
+Press `Cmd+Shift+O` to open the document outline in Rendered, Editable, Raw or Split. Click a heading or use the arrow keys and Enter. Both Split panes follow the same section as you scroll. Use `Cmd+1` through `Cmd+8` for the first eight tabs and `Cmd+9` for the last.
 
 ## What's new in 6.0.1
 
@@ -26,7 +32,7 @@ Press `Cmd+E` to cycle through these five views in order. mdviewer starts in Ren
 | --- | --- |
 | **Rendered** | Read and copy formatted text, recognized image text, whole images and code. Checkboxes are locked. |
 | **Raw** | Edit Markdown source, including link destinations, code fences and Mermaid diagrams. |
-| **Split** | Edit the source on the left or the formatted content on the right. Drag the divider to resize the panes. |
+| **Split** | Edit the source on the left or the formatted content on the right with synchronized scrolling. Drag the divider to resize the panes. |
 | **Text** | Read and copy a plain-text version with Markdown formatting removed. |
 | **Editable** | Click directly into a paragraph, heading, list item, task label, quote, table cell or code block to edit it. |
 
@@ -46,7 +52,9 @@ Click a line such as `let count = 42` to change the value, either inside a parag
 
 Use `Cmd+Z` and `Cmd+Shift+Z` to undo and redo in the current tab. You can do this while the cursor is still in the block. Each tab keeps its own history.
 
-Press `Cmd+S` to save the current Markdown or export a PDF or plain-text copy. Exporting leaves unsaved Markdown changes marked in the tab. If you close a window with unsaved changes, you can save, discard or cancel.
+Use `Cmd+S` for an open Markdown file. Untitled documents, converted files and missing or linked destinations open Save As. Converted files suggest a sibling `.md` file. Choose **File → Save As…** (`Cmd+Shift+S`) to switch to a new Markdown path or export a PDF or plain-text copy. Exports leave unsaved Markdown changes marked in the tab.
+
+If a file changes on disk, clean tabs reload automatically. An edited tab keeps its draft. On Save, **Cancel** leaves both versions alone, **Save As** lets you choose another path, **Reload** discards your edits and **Overwrite** replaces the disk version. A failed save leaves the draft open.
 
 ## Supported Formats
 
@@ -70,7 +78,8 @@ Markdown opens directly. To convert other file types to Markdown, mdviewer uses 
 
 - Open several documents in tabs, reorder them or drag a tab into a separate window. **Open Recent** keeps up to 50 files.
 - Read GitHub Flavored Markdown with tables, task lists, strikethrough, highlighted code and Mermaid diagrams. Open a diagram in a separate window to zoom in.
-- Find text in any view. Use Raw or Split for Replace, Replace All and the Markdown formatting toolbar.
+- Find text in any view. In Raw and Split, Find and Replace use Markdown source. The rendered and plain-text previews show up to 500 highlights. Rendered and Editable skip code.
+- In an expanded Mermaid diagram, press `+` or `=` to zoom in, `-` to zoom out, `0` to fit and `Esc` to close.
 - Track a word count goal, estimated reading time, lines, characters and estimated tokens in the status bar.
 - Choose System, Light, Dark, Solarized Light or Solarized Dark. System follows the current macOS appearance.
 - Use **Read Aloud** to listen locally, adjust playback speed and move between sentences or chapters. Narration uses the optional [Kokoro voice](#read-aloud-neural-voice-optional) or the built-in macOS voice.
@@ -85,10 +94,13 @@ Markdown editing, image text recognition and Read Aloud run locally. The rendere
 |----------|--------|
 | `Cmd+N` | New document |
 | `Cmd+O` | Open file dialog |
-| `Cmd+S` | Save Markdown or export PDF or text |
+| `Cmd+S` | Save Markdown in place when the current file is eligible |
+| `Cmd+Shift+S` | Save As or export a PDF or plain-text copy |
 | `Cmd+C` | Copy the selection |
 | `Cmd+W` | Close tab |
+| `Cmd+1`–`Cmd+9` | Switch to tab 1–8 (`Cmd+9` jumps to the last tab) |
 | `Cmd+F` | Find in all views, replace in Raw and Split |
+| `Cmd+Shift+O` | Toggle the document outline outside Text view |
 | `Cmd+B` | Bold in the source editor |
 | `Cmd+I` | Italic in the source editor |
 | `Cmd+E` | Cycle through the five views |
@@ -106,7 +118,7 @@ Markdown editing, image text recognition and Read Aloud run locally. The rendere
 
 ### From source
 
-Use macOS with Xcode Command Line Tools for Swift, Node.js and npm. The repository pins Node 26.13.0 and npm 10.8.2 through Volta. For document conversion, install [uv](https://docs.astral.sh/uv/) or Python 3.10 or later.
+Use macOS with Xcode Command Line Tools for the Swift and C helpers, Node.js and npm. The repository pins Node 26.13.0 and npm 10.8.2 through Volta. For document conversion, install [uv](https://docs.astral.sh/uv/) or Python 3.10 or later.
 
 ```bash
 git clone https://github.com/jwtor7/mdviewer.git
@@ -198,9 +210,9 @@ The Swift helper in [native/ImageText.swift](./native/ImageText.swift) reads a P
 
 ## Changelog
 
+- **v6.1.0** adds in-place Save (`Cmd+S`), Save As (`Cmd+Shift+S`), a scrollable Document Outline sidebar (`Cmd+Shift+O`), synchronized Split-view scrolling, quick tab switching (`Cmd+1`–`Cmd+9`), performance improvements, and tighter CSP and IPC hardening.
 - **v6.0.1** protects edits during saves, tab moves and narration, and preserves inline Markdown formatting.
 - **v6.0.0** adds a read-only Rendered view with image text selection and **Copy Image**, plus a separate Editable view with task and code editing and per-tab undo and redo.
-- **v5.7.21** restored missing text in Mermaid flowcharts, class diagrams, state diagrams and entity-relationship diagrams.
 
 See the [full changelog](./CHANGELOG.md) for earlier releases.
 

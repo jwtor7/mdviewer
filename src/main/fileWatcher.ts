@@ -44,43 +44,21 @@ function notifyChange(resolved: string): void {
   }, DEBOUNCE_MS);
 }
 
-/**
- * Create (or re-create) the fs.watch watcher for a resolved path.
- * Preserves the existing window set if re-creating after a rename event.
- */
+// Watch the containing directory so replacing, deleting and later recreating
+// the file does not detach the watcher from the current document.
 function createWatcher(resolved: string, windows: Set<BrowserWindow>): void {
   try {
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- watchFile resolves and validates this path with isPathSafe before creating a watcher.
-    const watcher = fs.watch(resolved, { persistent: false }, (eventType) => {
-      // Handle both 'change' and 'rename' events.
-      // macOS editors often use atomic saves (write temp + rename),
-      // which fires 'rename' instead of 'change'.
-      notifyChange(resolved);
-
-      // After a 'rename', the watcher may be stale (inode changed).
-      // Re-create it so we keep watching the new file at the same path.
-      if (eventType === 'rename') {
-        const entry = watchers.get(resolved);
-        if (!entry) return;
-        entry.watcher.close();
-
-        // Brief delay: the file may not exist yet mid-atomic-write
-        setTimeout(() => {
-          try {
-            fs.accessSync(resolved);
-            createWatcher(resolved, entry.windows);
-          } catch {
-            // File was deleted, not replaced — stop watching
-            watchers.delete(resolved);
-          }
-        }, 100);
-      }
+    const name = path.basename(resolved).normalize('NFC');
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Parent of the selected, validated document. Only its name generates notifications.
+    const watcher = fs.watch(path.dirname(resolved), { persistent: false }, (_, filename) => {
+      if (!filename || filename.normalize('NFC') === name) notifyChange(resolved);
     });
 
     watcher.on('error', (err) => {
       console.error(`[FileWatcher] Error watching ${path.basename(resolved)}:`, err.message);
       const entry = watchers.get(resolved);
-      if (entry) {
+      if (entry?.watcher === watcher) {
+        if (entry.debounceTimer) clearTimeout(entry.debounceTimer);
         entry.watcher.close();
         watchers.delete(resolved);
       }

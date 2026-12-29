@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { mockElectronAPI } from './test/setup';
 import { CreateWindowForTabDataSchema } from './types/ipc-schemas';
-import type { IPCResult } from './types/electron';
+import type { IPCResult, SaveFileResult } from './types/electron';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -31,7 +31,7 @@ describe('Unsaved tabs', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('keeps later edits open when a close-triggered save finishes', async () => {
-    const write = deferred<IPCResult<{ filePath: string }>>();
+    const write = deferred<IPCResult<SaveFileResult>>();
     vi.mocked(window.electronAPI.showUnsavedDialog).mockResolvedValueOnce({ success: true, data: { response: 'save' } });
     vi.mocked(window.electronAPI.saveFile).mockReturnValueOnce(write.promise);
     render(<App />);
@@ -39,7 +39,7 @@ describe('Unsaved tabs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close Untitled' }));
     await waitFor(() => expect(mockElectronAPI.saveFile).toHaveBeenCalledWith(expect.objectContaining({ content: 'draft' })));
     type('later edit');
-    await act(async () => write.resolve({ success: true, data: { filePath: '/tmp/note.md' } }));
+    await act(async () => write.resolve({ success: true, data: { kind: 'saved', filePath: '/tmp/note.md', binding: { token: crypto.randomUUID(), revision: 'a'.repeat(64) } } }));
     expect(screen.getByRole('tab', { name: 'note.md (unsaved changes)' })).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('later edit');
     type('draft');

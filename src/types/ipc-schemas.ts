@@ -45,10 +45,18 @@ export const NonEmptyStringSchema = z.string().min(1, 'String cannot be empty');
  * Schema for save-file IPC handler.
  * Validates content, filename, and optional filePath for saving documents.
  */
+const DocumentBindingSchema = z.object({
+  token: z.uuid(),
+  revision: z.string().length(64),
+});
+export type DocumentBinding = z.infer<typeof DocumentBindingSchema>;
+
 export const SaveFileDataSchema = z.object({
-  content: z.string(),
+  content: z.string().max(SECURITY_CONFIG.MAX_CONTENT_SIZE),
   filename: z.string().min(1, 'Filename cannot be empty'),
   filePath: z.string().nullable(),
+  saveAs: z.boolean().optional(),
+  binding: DocumentBindingSchema.optional(),
 });
 
 export type SaveFileDataInput = z.infer<typeof SaveFileDataSchema>;
@@ -83,6 +91,8 @@ export type ExportPdfDataInput = z.infer<typeof ExportPdfDataSchema>;
  * Validates filePath and content for creating new windows from dragged tabs.
  */
 export const CreateWindowForTabDataSchema = z.object({
+  binding: DocumentBindingSchema.optional(),
+  isConverted: z.boolean().optional(),
   name: z.string(),
   dirty: z.boolean(),
   lastSavedContent: z.string().max(SECURITY_CONFIG.MAX_CONTENT_SIZE),
@@ -161,7 +171,7 @@ export type CopyImageToDocumentDataInput = z.infer<typeof CopyImageToDocumentDat
  * Validates base64 image data and markdown file path for pasted images.
  */
 export const SaveImageFromDataSchema = z.object({
-  imageData: z.string().min(1, 'Image data cannot be empty'),
+  imageData: z.string().min(1, 'Image data cannot be empty').max(4 * Math.ceil(IMAGE_CONFIG.MAX_IMAGE_FILE_SIZE / 3) + 64),
   markdownFilePath: z.string().min(1, 'Markdown file path cannot be empty'),
 });
 

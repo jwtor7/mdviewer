@@ -6,7 +6,7 @@
  * onToggleWordWrap, and onCloseTab events.
  */
 
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Document } from '../types/document';
 
 export interface UseIPCListenersProps {
@@ -36,6 +36,8 @@ export const useIPCListeners = ({
   // Electron needs the veto synchronously. A window close event cannot wait
   // for the editor to reply with the list of unsaved documents.
   const dirty = documents.some(doc => doc.dirty);
+  const current = useRef(documents);
+  useLayoutEffect(() => { current.current = documents; }, [documents]);
   useLayoutEffect(() => {
     if (!dirty) return;
     const preventClose = (event: BeforeUnloadEvent) => {
@@ -48,11 +50,11 @@ export const useIPCListeners = ({
 
   useLayoutEffect(() => {
     const cleanup = window.electronAPI?.onRequestUnsavedDocs?.(() => {
-      return documents.filter(d => d.dirty).map(d => d.name);
+      return current.current.filter(d => d.dirty).map(d => d.name);
     });
 
     return () => cleanup?.();
-  }, [documents]);
+  }, []);
 
   // Handle save-all-and-quit event from main process
   useLayoutEffect(() => {
@@ -60,17 +62,18 @@ export const useIPCListeners = ({
 
     const cleanup = window.electronAPI.onSaveAllAndQuit(async () => {
       // Save all dirty documents
-      const dirtyDocs = documents.filter(d => d.dirty);
+      const dirtyDocs = current.current.filter(d => d.dirty);
 
       for (const doc of dirtyDocs) {
         setActiveTabId(doc.id);
         if (!await saveDocument(doc)) return false;
       }
-      return true;
+      // A different tab may have become dirty while a native prompt was open.
+      return !current.current.some(doc => doc.dirty);
     });
 
     return cleanup;
-  }, [documents, saveDocument, setActiveTabId]);
+  }, [saveDocument, setActiveTabId]);
 
   // Listen for format-text IPC events from context menu
   useEffect(() => {

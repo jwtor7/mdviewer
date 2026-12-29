@@ -7,9 +7,11 @@ export interface UseKeyboardShortcutsProps {
   onToggleTheme: () => void;
   onToggleWordWrap?: () => void;
   onSave?: () => void;
+  onSaveAs?: () => void;
   onFind?: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
+  nativeRedo?: boolean;
   onNew?: () => void;
   onReadAloud?: () => void;
   onStopReading?: () => void;
@@ -18,6 +20,8 @@ export interface UseKeyboardShortcutsProps {
   onNextChapter?: () => void;
   onPrevChapter?: () => void;
   onReadFromCursor?: () => void;
+  onToggleOutline?: () => void;
+  onSelectTabIndex?: (index: number) => void;
 }
 
 export const useKeyboardShortcuts = ({
@@ -27,9 +31,11 @@ export const useKeyboardShortcuts = ({
   onToggleTheme,
   onToggleWordWrap,
   onSave,
+  onSaveAs,
   onFind,
   onUndo,
   onRedo,
+  nativeRedo,
   onNew,
   onReadAloud,
   onStopReading,
@@ -38,63 +44,72 @@ export const useKeyboardShortcuts = ({
   onNextChapter,
   onPrevChapter,
   onReadFromCursor,
+  onToggleOutline,
+  onSelectTabIndex,
 }: UseKeyboardShortcutsProps): void => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || e.isComposing || (e.metaKey && e.ctrlKey)) return;
       const isMod = e.metaKey || e.ctrlKey;
+      const simple = isMod && !e.altKey && !e.shiftKey;
 
       // Cmd/Ctrl + B: Bold
-      if (isMod && e.key === 'b') {
+      if (simple && e.key === 'b') {
         e.preventDefault();
         onBold();
       }
       // Cmd/Ctrl + I: Italic
-      if (isMod && e.key === 'i') {
+      if (simple && e.key === 'i') {
         e.preventDefault();
         onItalic();
       }
       // Cmd/Ctrl + E: Toggle view mode
-      if (isMod && e.key === 'e') {
+      if (simple && e.key === 'e') {
         e.preventDefault();
         onToggleView();
       }
       // Cmd/Ctrl + T: Toggle theme
-      if (isMod && e.key === 't') {
+      if (simple && e.key === 't') {
         e.preventDefault();
         onToggleTheme();
       }
       // Cmd/Ctrl + Alt + W: Toggle word wrap
-      if (isMod && e.altKey && e.key === 'w' && onToggleWordWrap) {
+      if (isMod && !e.repeat && !e.shiftKey && e.altKey && e.key.toLowerCase() === 'w' && onToggleWordWrap) {
         e.preventDefault();
         onToggleWordWrap();
       }
       // Cmd/Ctrl + S: Save
-      if (isMod && e.key === 's' && onSave) {
+      if (simple && !e.repeat && e.key.toLowerCase() === 's' && onSave) {
         e.preventDefault();
         onSave();
       }
+      // Cmd/Ctrl + Shift + S: Save As
+      if (isMod && !e.repeat && !e.altKey && e.shiftKey && e.key.toLowerCase() === 's' && onSaveAs) {
+        e.preventDefault();
+        onSaveAs();
+      }
       // Cmd/Ctrl + F: Find
-      if (isMod && e.key === 'f' && onFind) {
+      if (simple && e.key === 'f' && onFind) {
         e.preventDefault();
         onFind();
       }
       // Cmd/Ctrl + Z: Undo
-      if (isMod && e.key.toLowerCase() === 'z' && !e.shiftKey && onUndo) {
+      if (isMod && !e.altKey && e.key.toLowerCase() === 'z' && !e.shiftKey && onUndo) {
         e.preventDefault();
         onUndo();
       }
       // Cmd/Ctrl + Shift + Z: Redo
-      if (isMod && e.key.toLowerCase() === 'z' && e.shiftKey && onRedo) {
+      if (isMod && !e.altKey && e.key.toLowerCase() === 'z' && e.shiftKey && !nativeRedo && onRedo) {
         e.preventDefault();
         onRedo();
       }
       // Cmd/Ctrl + Y: Redo (Windows convention)
-      if (isMod && e.key === 'y' && onRedo) {
+      if (simple && e.key === 'y' && onRedo) {
         e.preventDefault();
         onRedo();
       }
       // Cmd/Ctrl + N: New document
-      if (isMod && e.key === 'n' && onNew) {
+      if (simple && e.key === 'n' && onNew) {
         e.preventDefault();
         onNew();
       }
@@ -133,9 +148,19 @@ export const useKeyboardShortcuts = ({
         e.preventDefault();
         onReadFromCursor();
       }
+      // Cmd/Ctrl + Shift + O: Toggle document outline
+      if (isMod && !e.repeat && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o' && onToggleOutline) {
+        e.preventDefault();
+        onToggleOutline();
+      }
+      // Cmd/Ctrl + 1-9: Quick tab switching (9 jumps to last tab)
+      if (simple && /^[1-9]$/.test(e.key) && onSelectTabIndex) {
+        e.preventDefault();
+        onSelectTabIndex(parseInt(e.key, 10) - 1);
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onBold, onItalic, onToggleView, onToggleTheme, onToggleWordWrap, onSave, onFind, onUndo, onRedo, onNew, onReadAloud, onStopReading, onNextSentence, onPrevSentence, onNextChapter, onPrevChapter, onReadFromCursor]);
+  }, [onBold, onItalic, onToggleView, onToggleTheme, onToggleWordWrap, onSave, onSaveAs, onFind, onUndo, onRedo, nativeRedo, onNew, onReadAloud, onStopReading, onNextSentence, onPrevSentence, onNextChapter, onPrevChapter, onReadFromCursor, onToggleOutline, onSelectTabIndex]);
 };
