@@ -54,7 +54,65 @@ describe('Markdown document persistence', () => {
     await fs.rm(directory, { recursive: true, force: true });
   });
 
-  it('skips unchanged saves, preserves mode and returns the actual published revision', async () => {
+  it('requires a fresh Save As selection even for an active, unchanged-on-disk document', async () => {
+    const before = await fs.stat(filePath);
+    const suggestion = path.join(directory, 'note copy.md');
+    await expect(store.save(original, ctx)).rejects.toThrow('Cancelled');
+    expect(ctx.choosePath).toHaveBeenCalledWith(suggestion);
+    expect(ctx.conflict).not.toHaveBeenCalled();
+    expect(ctx.saved).not.toHaveBeenCalled();
+    expect((await fs.stat(filePath)).ino).toBe(before.ino);
+    expect(await fs.readFile(filePath, 'utf8')).toBe('initial');
+    expect(await fs.readdir(directory)).toEqual(['note.md']);
+  });
+
+  it('writes only the chosen copy and asks again after the copy becomes active', async () => {
+    const copy = path.join(directory, 'chosen.markdown');
+    vi.mocked(ctx.choosePath).mockResolvedValueOnce(copy);
+    const saved = await store.save(original, ctx);
+    expect(saved).toMatchObject({ kind: 'saved', filePath: copy });
+    if (saved.kind !== 'saved') throw new Error('Expected a saved copy');
+    store.setActive(ctx.owner, saved.binding.token, true);
+    const next = { filename: 'chosen.markdown', content: 'next edit', filePath: copy, binding: saved.binding };
+    await expect(store.save(next, ctx)).rejects.toThrow('Cancelled');
+    expect(ctx.choosePath).toHaveBeenCalledTimes(2);
+    expect(ctx.choosePath).toHaveBeenLastCalledWith(path.join(directory, 'chosen copy.markdown'));
+    expect(await fs.readFile(filePath, 'utf8')).toBe('initial');
+    expect(await fs.readFile(copy, 'utf8')).toBe('edited');
+  });
+
+  it('leaves both a changed original and an existing suggested copy alone when canceled', async () => {
+    const copy = path.join(directory, 'note copy.md');
+    await fs.writeFile(filePath, 'external changes');
+    await fs.writeFile(copy, 'earlier copy');
+    await expect(store.save(original, ctx)).rejects.toThrow('Cancelled');
+    expect(ctx.choosePath).toHaveBeenCalledOnce();
+    expect(ctx.conflict).not.toHaveBeenCalled();
+    expect(await fs.readFile(filePath, 'utf8')).toBe('external changes');
+    expect(await fs.readFile(copy, 'utf8')).toBe('earlier copy');
+  });
+
+  it('never writes to a redirected parent when the original name is selected', async () => {
+    const redirected = path.join(directory, 'elsewhere');
+    const alias = path.join(directory, 'linked');
+    await fs.mkdir(redirected);
+    await fs.writeFile(path.join(redirected, 'note.md'), 'unrelated');
+    await fs.symlink(directory, alias);
+    const selected = path.join(alias, 'note.md');
+    const binding = store.issue(ctx.owner, selected, await fs.realpath(selected), original.binding!.revision);
+    store.setActive(ctx.owner, binding.token, true);
+    vi.mocked(ctx.choosePath).mockImplementationOnce(async () => {
+      await fs.unlink(alias);
+      await fs.symlink(redirected, alias);
+      return selected;
+    });
+    await expect(store.save({ ...original, filePath: selected, binding }, ctx)).rejects.toThrow('original path changed');
+    expect(await fs.readFile(filePath, 'utf8')).toBe('initial');
+    expect(await fs.readFile(selected, 'utf8')).toBe('unrelated');
+  });
+
+  it('asks even for an unchanged file and preserves the mode and revision on explicit replacement', async () => {
+    vi.mocked(ctx.choosePath).mockResolvedValue(filePath);
     const before = await fs.stat(filePath);
     await store.save({ ...original, content: 'initial' }, ctx);
     expect((await fs.stat(filePath)).ino).toBe(before.ino);
@@ -65,11 +123,12 @@ describe('Markdown document persistence', () => {
     const disk = await readMarkdown(filePath);
     expect(saved).toMatchObject({ kind: 'saved', binding: { revision: disk.revision } });
     expect(disk.content).toBe('edited');
-    expect(ctx.choosePath).not.toHaveBeenCalled();
+    expect(ctx.choosePath).toHaveBeenCalledTimes(2);
     expect(ctx.conflict).not.toHaveBeenCalled();
   });
 
   it.runIf(process.platform === 'darwin')('preserves macOS extended attributes during atomic saves', async () => {
+    vi.mocked(ctx.choosePath).mockResolvedValue(filePath);
     execFileSync('/usr/bin/xattr', ['-w', 'com.example.fixture', 'metadata', filePath]);
     await store.save(original, ctx);
     const tag = execFileSync('/usr/bin/xattr', ['-p', 'com.example.fixture', filePath], { encoding: 'utf8' });
@@ -85,18 +144,30 @@ describe('Markdown document persistence', () => {
     expect(await fs.readFile(other, 'utf8')).toBe('initial');
   });
 
-  it('serializes writes from two windows and preserves the winner on cancel', async () => {
+  it.each([false, true])('orders saves by dialog confirmation across windows (reverse order %s)', async reverse => {
+    let confirmFirst!: (value: string) => void;
+    let confirmSecond!: (value: string) => void;
+    vi.mocked(ctx.choosePath)
+      .mockReturnValueOnce(new Promise(resolve => { confirmFirst = resolve; }))
+      .mockReturnValueOnce(new Promise(resolve => { confirmSecond = resolve; }));
     const other = { ...ctx, owner: {} };
     const copy = await open(other.owner);
     const first = store.save(original, ctx);
     const second = store.save({ ...copy, content: 'different draft' }, other);
-    await expect(second).rejects.toThrow('Cancelled');
-    await expect(first).resolves.toMatchObject({ kind: 'saved' });
+    expect(ctx.choosePath).toHaveBeenCalledTimes(2);
+    const confirmations = reverse ? [confirmSecond, confirmFirst] : [confirmFirst, confirmSecond];
+    for (const confirm of confirmations) confirm(filePath);
+    const [winner, later] = reverse ? [second, first] : [first, second];
+    await Promise.all([
+      expect(winner).resolves.toMatchObject({ kind: 'saved' }),
+      expect(later).rejects.toThrow('Cancelled'),
+    ]);
     expect(ctx.conflict).toHaveBeenCalledOnce();
-    expect(await fs.readFile(filePath, 'utf8')).toBe('edited');
+    expect(await fs.readFile(filePath, 'utf8')).toBe(reverse ? 'different draft' : 'edited');
   });
 
   it('compares the disk revision even when a watcher did not report an edit', async () => {
+    vi.mocked(ctx.choosePath).mockResolvedValue(filePath);
     await fs.writeFile(filePath, 'changed');
     vi.mocked(ctx.conflict).mockResolvedValueOnce('reload').mockResolvedValueOnce('overwrite');
     const reload = await store.save(original, ctx);
@@ -107,6 +178,7 @@ describe('Markdown document persistence', () => {
   });
 
   it('does not overwrite a second external revision created during confirmation', async () => {
+    vi.mocked(ctx.choosePath).mockResolvedValue(filePath);
     await fs.writeFile(filePath, 'another edit');
     vi.mocked(ctx.conflict).mockImplementationOnce(async () => {
       await fs.writeFile(filePath, 'newer still');
@@ -118,6 +190,7 @@ describe('Markdown document persistence', () => {
   });
 
   it('never publishes partial bytes when staging fails', async () => {
+    vi.mocked(ctx.choosePath).mockResolvedValue(filePath);
     const openHandle = fs.open;
     vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
       const handle = await openHandle(...args);
@@ -135,6 +208,7 @@ describe('Markdown document persistence', () => {
   });
 
   it.runIf(process.platform === 'darwin')('keeps the original when metadata cannot be copied', async () => {
+    vi.mocked(ctx.choosePath).mockResolvedValue(filePath);
     const workingHelper = appPath;
     appPath = directory;
     try {
@@ -147,6 +221,7 @@ describe('Markdown document persistence', () => {
   });
 
   it('leaves the original intact and cleans up on failed publication', async () => {
+    vi.mocked(ctx.choosePath).mockResolvedValue(filePath);
     vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('disk full'));
     await expect(store.save(original, ctx)).rejects.toThrow('disk full');
     expect(await fs.readFile(filePath, 'utf8')).toBe('initial');
@@ -170,6 +245,7 @@ describe('Markdown document persistence', () => {
   });
 
   it('transfers only a live grant to a distinct window and preserves its original baseline', async () => {
+    vi.mocked(ctx.choosePath).mockResolvedValue(filePath);
     const owner = {};
     const resolved = await fs.realpath(filePath);
     const binding = store.transfer(ctx.owner, owner, filePath, resolved, original.binding)!;
@@ -177,7 +253,11 @@ describe('Markdown document persistence', () => {
     store.setActive(owner, binding.token, true);
     store.setActive(ctx.owner, original.binding!.token, false);
     expect(store.transfer(ctx.owner, {}, filePath, resolved, original.binding)).toBeUndefined();
+    vi.mocked(ctx.choosePath).mockResolvedValueOnce(undefined);
+    await expect(store.save({ ...original, binding }, { ...ctx, owner })).rejects.toThrow('Cancelled');
+    expect(await fs.readFile(filePath, 'utf8')).toBe('initial');
     await store.save({ ...original, binding }, { ...ctx, owner });
+    expect(ctx.choosePath).toHaveBeenCalledTimes(2);
     expect(await fs.readFile(filePath, 'utf8')).toBe('edited');
   });
 
@@ -198,12 +278,14 @@ describe('Markdown document persistence', () => {
     const copy = path.join(directory, 'copy.markdown');
     await fs.writeFile(filePath, 'other window');
     vi.mocked(ctx.conflict).mockResolvedValue('saveAs');
-    vi.mocked(ctx.choosePath).mockResolvedValueOnce(copy);
+    vi.mocked(ctx.choosePath).mockResolvedValueOnce(filePath).mockResolvedValueOnce(copy);
     vi.mocked(ctx.saved).mockImplementation(() => { throw new Error('closed'); });
     const result = await store.save(original, ctx);
     expect(result).toMatchObject({ kind: 'saved', filePath: copy });
     expect(await fs.readFile(filePath, 'utf8')).toBe('other window');
     expect(await fs.readFile(copy, 'utf8')).toBe('edited');
+    expect(ctx.choosePath).toHaveBeenCalledTimes(2);
+    expect(store.transfer(ctx.owner, {}, filePath, await fs.realpath(filePath), original.binding)).toBeUndefined();
     await expect(store.save(original, ctx)).rejects.toThrow('Cancelled');
     expect(ctx.conflict).toHaveBeenCalledOnce();
   });
@@ -213,7 +295,7 @@ describe('Markdown document persistence', () => {
       store.setActive(ctx.owner, original.binding!.token, false);
       return path.join(directory, 'new.md');
     });
-    await expect(store.save({ ...original, saveAs: true }, ctx)).rejects.toThrow('Cancelled');
+    await expect(store.save(original, ctx)).rejects.toThrow('Cancelled');
     expect(await fs.readdir(directory)).toEqual(['note.md']);
   });
 
@@ -230,10 +312,12 @@ describe('Markdown document persistence', () => {
 
   it.each(['txt', 'pdf'])('keeps the original grant when exporting %s', async format => {
     const output = path.join(directory, 'copy.' + format);
-    vi.mocked(ctx.choosePath).mockResolvedValue(output);
-    expect(await store.save({ ...original, saveAs: true }, ctx)).toEqual({ kind: 'exported', filePath: output, format });
+    vi.mocked(ctx.choosePath).mockResolvedValueOnce(output);
+    expect(await store.save(original, ctx)).toEqual({ kind: 'exported', filePath: output, format });
     expect((await fs.readFile(output, 'utf8')).trim()).toBe(format === 'pdf' ? 'PDF' : 'edited');
-    await store.save(original, ctx);
-    expect(ctx.choosePath).toHaveBeenCalledOnce();
+    expect(store.transfer(ctx.owner, {}, filePath, await fs.realpath(filePath), original.binding)).toBeDefined();
+    await expect(store.save(original, ctx)).rejects.toThrow('Cancelled');
+    expect(ctx.choosePath).toHaveBeenCalledTimes(2);
+    expect(await fs.readFile(filePath, 'utf8')).toBe('initial');
   });
 });

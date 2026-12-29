@@ -43,23 +43,25 @@ function pendingSave() {
 describe('Save and document ownership', () => {
   beforeEach(() => { vi.clearAllMocks(); lag.hold = false; });
 
-  it('serializes a second Save behind Save As and uses the new destination and revision', async () => {
+  it('queues a second Save As with the new path and revision after switching to a copy', async () => {
     render(<App />);
     const old = open('old.md', 'before');
     fireEvent.click(screen.getByRole('tab', { name: 'Raw' }));
     edit('first');
     const first = pendingSave();
     const second = pendingSave();
-    invoke(api.onFileSaveAs);
+    invoke(api.onFileSave);
     edit('second');
     invoke(api.onFileSave);
     expect(api.saveFile).toHaveBeenCalledTimes(1);
-    expect(api.saveFile).toHaveBeenCalledWith(expect.objectContaining({ saveAs: true, content: 'first' }));
+    expect(api.saveFile).toHaveBeenCalledWith({
+      filename: old.name, filePath: old.filePath, binding: old.binding, content: 'first',
+    });
     const copy = { filePath: '/tmp/new.md', binding: binding() };
     await first({ kind: 'saved', ...copy });
     expect(api.setDocumentActive).toHaveBeenCalledWith(old.binding.token, false);
     expect(api.setDocumentActive).toHaveBeenCalledWith(copy.binding.token, true);
-    expect(api.saveFile).toHaveBeenLastCalledWith({ ...copy, filename: 'new.md', saveAs: false, content: 'second' });
+    expect(api.saveFile).toHaveBeenLastCalledWith({ ...copy, filename: 'new.md', content: 'second' });
     expect(screen.getByRole('tab', { name: /new.md .*unsaved/ })).toBeInTheDocument();
     await second({ kind: 'saved', ...copy });
     expect(screen.getByRole('tab', { name: 'new.md' })).toBeInTheDocument();
@@ -67,21 +69,62 @@ describe('Save and document ownership', () => {
     expect(api.watchFile).toHaveBeenCalledWith(copy.filePath);
   });
 
-  it('uses the newly saved baseline when Save As follows Save', async () => {
+  it('uses the newly saved baseline when the toolbar and menu both request Save As', async () => {
     render(<App />);
     const doc = open('note.md', 'saved');
     fireEvent.click(screen.getByRole('tab', { name: 'Raw' }));
     edit('one');
     const first = pendingSave();
     const next = pendingSave();
-    invoke(api.onFileSave);
+    fireEvent.click(screen.getByRole('button', { name: 'Save document as…' }));
     edit('two');
-    invoke(api.onFileSaveAs);
+    invoke(api.onFileSave);
     expect(api.saveFile).toHaveBeenCalledOnce();
     const saved = { ...doc.binding, revision: 'c'.repeat(64) };
     await first({ kind: 'saved', filePath: doc.filePath, binding: saved });
-    expect(api.saveFile).toHaveBeenLastCalledWith(expect.objectContaining({ saveAs: true, binding: saved, content: 'two' }));
+    expect(api.saveFile).toHaveBeenLastCalledWith({ filename: doc.name, filePath: doc.filePath, binding: saved, content: 'two' });
     await next({ kind: 'saved', filePath: '/tmp/copy.md', binding: binding() });
+    expect(screen.getByRole('tab', { name: 'copy.md' })).toBeInTheDocument();
+  });
+
+  it('keeps a bound draft open when Save As is canceled from the toolbar, tab close or quit', async () => {
+    render(<App />);
+    open('other.md', 'other');
+    const doc = open('original.md', 'saved');
+    fireEvent.click(screen.getByRole('tab', { name: 'Raw' }));
+    edit('keep this draft');
+    const canceled = { success: false, error: 'Cancelled' } as const;
+    vi.mocked(api.saveFile).mockResolvedValueOnce(canceled).mockResolvedValueOnce(canceled).mockResolvedValueOnce(canceled);
+    vi.mocked(api.showUnsavedDialog).mockResolvedValueOnce({ success: true, data: { response: 'save' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save document as…' })); });
+    await act(async () => { fireEvent.click(screen.getByLabelText('Close original.md')); });
+    await act(async () => expect(vi.mocked(api.onSaveAllAndQuit).mock.lastCall![0]()).resolves.toBe(false));
+    expect(api.saveFile).toHaveBeenCalledTimes(3);
+    for (const [request] of vi.mocked(api.saveFile).mock.calls) {
+      expect(request).toEqual({
+        content: 'keep this draft', filename: doc.name, filePath: doc.filePath, binding: doc.binding,
+      });
+    }
+    expect(screen.getByRole('tab', { name: /original.md .*unsaved/ })).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('keep this draft');
+    expect(api.setDocumentActive).not.toHaveBeenCalledWith(doc.binding.token, false);
+  });
+
+  it('stops Save All at the first canceled destination and leaves the remaining drafts open', async () => {
+    render(<App />);
+    open('one.md', 'one');
+    fireEvent.click(screen.getByRole('tab', { name: 'Raw' }));
+    edit('one edited');
+    open('two.md', 'two');
+    edit('two edited');
+    open('three.md', 'three');
+    edit('three edited');
+    vi.mocked(api.saveFile)
+      .mockResolvedValueOnce({ success: true, data: { kind: 'saved', filePath: '/tmp/copy.md', binding: binding() } })
+      .mockResolvedValueOnce({ success: false, error: 'Cancelled' });
+    await act(async () => expect(vi.mocked(api.onSaveAllAndQuit).mock.lastCall![0]()).resolves.toBe(false));
+    expect(vi.mocked(api.saveFile).mock.calls.map(([request]) => request.filename)).toEqual(['one.md', 'two.md']);
+    expect(vi.mocked(api.onRequestUnsavedDocs).mock.lastCall![0]()).toEqual(['two.md', 'three.md']);
     expect(screen.getByRole('tab', { name: 'copy.md' })).toBeInTheDocument();
   });
 
@@ -107,7 +150,7 @@ describe('Save and document ownership', () => {
     fireEvent.keyDown(window, { key: 's', metaKey: true });
     fireEvent.keyDown(window, { key: 'S', shiftKey: true, metaKey: true });
     expect(api.saveFile).not.toHaveBeenCalled();
-    invoke(api.onFileSaveAs);
+    invoke(api.onFileSave);
     await finish({ kind: 'saved', filePath: '/tmp/copy.md', binding: binding() });
     expect(api.saveFile).toHaveBeenCalledOnce();
   });
@@ -118,7 +161,7 @@ describe('Save and document ownership', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Raw' }));
     edit('draft');
     const finish = pendingSave();
-    invoke(api.onFileSaveAs);
+    invoke(api.onFileSave);
     await finish({ kind: 'exported', filePath: '/tmp/draft.txt', format: 'txt' });
     expect(screen.getByRole('tab', { name: /draft.md .*unsaved/ })).toBeInTheDocument();
     vi.mocked(api.saveFile).mockResolvedValueOnce({ success: false, error: 'Cancelled' });

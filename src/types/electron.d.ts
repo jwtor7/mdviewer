@@ -71,7 +71,6 @@ export type IPCMessage =
   | { channel: 'save-file'; data: SaveFileData }
   | { channel: 'word-wrap-state'; data: boolean }
   | { channel: 'file-save'; data: void }
-  | { channel: 'file-save-as'; data: void }
   | { channel: 'document-active'; data: { token: string; active: boolean } }
   /** Request to read a file securely */
   | { channel: 'read-file'; data: { filePath: string } }
@@ -120,7 +119,6 @@ export interface ElectronAPI {
   onFileNew: (callback: () => void) => () => void;
   onDocumentHistory: (callback: (action: 'undo' | 'redo') => void) => () => void;
   onFileSave: (callback: () => void) => () => void;
-  onFileSaveAs: (callback: () => void) => () => void;
   onSaveAllAndQuit: (callback: () => Promise<boolean>) => () => void;
   onFormatText: (callback: (format: string) => void) => () => void;
   setWordWrap: (value: boolean) => void;

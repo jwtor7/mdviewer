@@ -131,7 +131,7 @@ const App: React.FC = () => {
     const { handleFormat } = useTextFormatting(activeDoc.content, updateContent, textareaRef, viewMode);
 
     // Integrate useSaveFile hook
-    const { handleSave, handleSaveAs, saveDocument } = useSaveFile({
+    const { handleSave, saveDocument } = useSaveFile({
         activeDoc,
         documents,
         updateExistingDocument,
@@ -296,7 +296,7 @@ const App: React.FC = () => {
         document.title = `${dirtyPrefix}${activeDoc.name} - mdviewer`;
     }, [activeDoc.name, activeDoc.dirty]);
 
-    // Wire up file handlers (open, new, save, save as from menu)
+    // Wire up file handlers (open, new, Save As from menu)
     useFileHandler(
         addDocument,
         updateExistingDocument,
@@ -306,8 +306,7 @@ const App: React.FC = () => {
         closeDocument,
         showError,
         handleSave,
-        () => setViewMode(VIEW_MODES.RAW), // Switch to Raw view when File → New is triggered
-        handleSaveAs
+        () => setViewMode(VIEW_MODES.RAW) // Switch to Raw view when File → New is triggered
     );
 
     // Integrate useSplitPaneDivider hook
@@ -373,7 +372,6 @@ const App: React.FC = () => {
         // Electron owns menu accelerators. Keep keyboard fallbacks for other hosts.
         onToggleWordWrap: typeof window.electronAPI?.onToggleWordWrap === 'function' ? undefined : toggleWordWrap,
         onSave: typeof window.electronAPI?.onFileSave === 'function' ? undefined : handleSave,
-        onSaveAs: typeof window.electronAPI?.onFileSaveAs === 'function' ? undefined : handleSaveAs,
         onFind: handleFind,
         onUndo: typeof window.electronAPI?.onDocumentHistory === 'function' ? undefined : () => historyAction('undo'),
         onRedo: () => historyAction('redo'),
@@ -803,8 +801,8 @@ const App: React.FC = () => {
                     <button
                         className="icon-btn"
                         onClick={handleSave}
-                        title="Save (Cmd+S) · Save As / Export (Cmd+Shift+S)"
-                        aria-label="Save document"
+                        title="Save As… (Cmd+S or Cmd+Shift+S)"
+                        aria-label="Save document as…"
                     >
                         💾
                     </button>

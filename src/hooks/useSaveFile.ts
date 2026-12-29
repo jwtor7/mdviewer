@@ -19,8 +19,7 @@ export interface UseSaveFileProps {
 
 export interface UseSaveFileReturn {
   handleSave: () => Promise<boolean>;
-  handleSaveAs: () => Promise<boolean>;
-  saveDocument: (doc: Document, options?: { saveAs?: boolean }) => Promise<boolean>;
+  saveDocument: (doc: Document) => Promise<boolean>;
 }
 
 export const useSaveFile = ({
@@ -34,7 +33,7 @@ export const useSaveFile = ({
   useLayoutEffect(() => { latest.current = documents; }, [documents]);
   const queues = useRef(new Map<string, Promise<boolean>>());
 
-  const persist = useCallback(async (doc: Document, saveAs: boolean): Promise<boolean> => {
+  const persist = useCallback(async (doc: Document): Promise<boolean> => {
     if (!window.electronAPI?.saveFile) {
       showError('Save functionality not available');
       return false;
@@ -43,7 +42,7 @@ export const useSaveFile = ({
     try {
       const result = await window.electronAPI.saveFile({
         content: doc.content, filename: doc.name, filePath: doc.filePath,
-        binding: doc.binding, saveAs,
+        binding: doc.binding,
       });
       if (!result.success) {
         if (result.error !== 'Cancelled') showError(result.error || 'Failed to save file');
@@ -87,13 +86,13 @@ export const useSaveFile = ({
     }
   }, [showError, updateExistingDocument, markDocumentSaved]);
 
-  const saveDocument = useCallback((doc: Document, options?: { saveAs?: boolean }): Promise<boolean> => {
+  const saveDocument = useCallback((doc: Document): Promise<boolean> => {
     const previous = queues.current.get(doc.id);
     const run = () => {
       const current = latest.current.find(item => item.id === doc.id);
       // A pending Save As can change the destination. Never write an obsolete snapshot.
       if (!current || current.content !== doc.content) return false;
-      return persist(current, !!options?.saveAs);
+      return persist(current);
     };
     const pending = previous ? previous.then(run) : Promise.resolve(run());
     queues.current.set(doc.id, pending);
@@ -103,8 +102,7 @@ export const useSaveFile = ({
   }, [persist]);
 
   const handleSave = useCallback(() => saveDocument(activeDoc), [saveDocument, activeDoc]);
-  const handleSaveAs = useCallback(() => saveDocument(activeDoc, { saveAs: true }), [saveDocument, activeDoc]);
-  return { handleSave, handleSaveAs, saveDocument };
+  return { handleSave, saveDocument };
 };
 
 export default useSaveFile;

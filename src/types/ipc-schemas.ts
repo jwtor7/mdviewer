@@ -51,11 +51,10 @@ const DocumentBindingSchema = z.object({
 });
 export type DocumentBinding = z.infer<typeof DocumentBindingSchema>;
 
-export const SaveFileDataSchema = z.object({
+export const SaveFileDataSchema = z.strictObject({
   content: z.string().max(SECURITY_CONFIG.MAX_CONTENT_SIZE),
   filename: z.string().min(1, 'Filename cannot be empty'),
   filePath: z.string().nullable(),
-  saveAs: z.boolean().optional(),
   binding: DocumentBindingSchema.optional(),
 });
 

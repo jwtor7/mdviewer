@@ -7,7 +7,6 @@ export interface UseKeyboardShortcutsProps {
   onToggleTheme: () => void;
   onToggleWordWrap?: () => void;
   onSave?: () => void;
-  onSaveAs?: () => void;
   onFind?: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
@@ -31,7 +30,6 @@ export const useKeyboardShortcuts = ({
   onToggleTheme,
   onToggleWordWrap,
   onSave,
-  onSaveAs,
   onFind,
   onUndo,
   onRedo,
@@ -78,15 +76,10 @@ export const useKeyboardShortcuts = ({
         e.preventDefault();
         onToggleWordWrap();
       }
-      // Cmd/Ctrl + S: Save
-      if (simple && !e.repeat && e.key.toLowerCase() === 's' && onSave) {
+      // Cmd/Ctrl + S and Cmd/Ctrl + Shift + S both open Save As.
+      if (isMod && !e.repeat && !e.altKey && e.key.toLowerCase() === 's' && onSave) {
         e.preventDefault();
         onSave();
-      }
-      // Cmd/Ctrl + Shift + S: Save As
-      if (isMod && !e.repeat && !e.altKey && e.shiftKey && e.key.toLowerCase() === 's' && onSaveAs) {
-        e.preventDefault();
-        onSaveAs();
       }
       // Cmd/Ctrl + F: Find
       if (simple && e.key === 'f' && onFind) {
@@ -162,5 +155,5 @@ export const useKeyboardShortcuts = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onBold, onItalic, onToggleView, onToggleTheme, onToggleWordWrap, onSave, onSaveAs, onFind, onUndo, onRedo, nativeRedo, onNew, onReadAloud, onStopReading, onNextSentence, onPrevSentence, onNextChapter, onPrevChapter, onReadFromCursor, onToggleOutline, onSelectTabIndex]);
+  }, [onBold, onItalic, onToggleView, onToggleTheme, onToggleWordWrap, onSave, onFind, onUndo, onRedo, nativeRedo, onNew, onReadAloud, onStopReading, onNextSentence, onPrevSentence, onNextChapter, onPrevChapter, onReadFromCursor, onToggleOutline, onSelectTabIndex]);
 };

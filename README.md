@@ -10,7 +10,7 @@ mdviewer is a Markdown viewer and editor for macOS. Open a file to read it, copy
 
 ## What's new in 6.1.0
 
-`Cmd+S` saves the current Markdown file in place. If the file changed on disk, you can keep your draft, save a copy, reload or explicitly overwrite the disk version. Use `Cmd+Shift+S` for Save As or export.
+`Cmd+S` and `Cmd+Shift+S` always open **Save As**. For example, if you open `notes.md`, mdviewer suggests `notes copy.md`. Canceling leaves the original and your draft untouched.
 
 Press `Cmd+Shift+O` to open the document outline in Rendered, Editable, Raw or Split. Click a heading or use the arrow keys and Enter. Both Split panes follow the same section as you scroll. Use `Cmd+1` through `Cmd+8` for the first eight tabs and `Cmd+9` for the last.
 
@@ -52,9 +52,11 @@ Click a line such as `let count = 42` to change the value, either inside a parag
 
 Use `Cmd+Z` and `Cmd+Shift+Z` to undo and redo in the current tab. You can do this while the cursor is still in the block. Each tab keeps its own history.
 
-Use `Cmd+S` for an open Markdown file. Untitled documents, converted files and missing or linked destinations open Save As. Converted files suggest a sibling `.md` file. Choose **File → Save As…** (`Cmd+Shift+S`) to switch to a new Markdown path or export a PDF or plain-text copy. Exports leave unsaved Markdown changes marked in the tab.
+Choose **File → Save As…**, click the toolbar’s save button or press `Cmd+S` or `Cmd+Shift+S`. Choose a name and location every time. To replace an existing file, select it and confirm replacement in the macOS dialog. Saving a Markdown copy switches the tab to that copy. Converted documents suggest a sibling `.md` file. PDF and plain-text exports leave unsaved Markdown changes marked in the tab.
 
-If a file changes on disk, clean tabs reload automatically. An edited tab keeps its draft. On Save, **Cancel** leaves both versions alone, **Save As** lets you choose another path, **Reload** discards your edits and **Overwrite** replaces the disk version. A failed save leaves the draft open.
+If a file changes on disk, clean tabs reload automatically. An edited tab keeps its draft. If you select the original and it has changed, **Cancel** leaves both versions alone, **Save As** lets you choose another path, **Reload** discards your edits and **Overwrite** replaces the disk version.
+
+When you close a tab or quit, **Save As** or **Save All** opens a dialog for each draft. Canceling stops the close or quit and keeps the remaining drafts open.
 
 ## Supported Formats
 
@@ -94,8 +96,7 @@ Markdown editing, image text recognition and Read Aloud run locally. The rendere
 |----------|--------|
 | `Cmd+N` | New document |
 | `Cmd+O` | Open file dialog |
-| `Cmd+S` | Save Markdown in place when the current file is eligible |
-| `Cmd+Shift+S` | Save As or export a PDF or plain-text copy |
+| `Cmd+S` or `Cmd+Shift+S` | Open Save As for Markdown, PDF or plain text |
 | `Cmd+C` | Copy the selection |
 | `Cmd+W` | Close tab |
 | `Cmd+1`–`Cmd+9` | Switch to tab 1–8 (`Cmd+9` jumps to the last tab) |
@@ -210,7 +211,7 @@ The Swift helper in [native/ImageText.swift](./native/ImageText.swift) reads a P
 
 ## Changelog
 
-- **v6.1.0** adds in-place Save (`Cmd+S`), Save As (`Cmd+Shift+S`), a scrollable Document Outline sidebar (`Cmd+Shift+O`), synchronized Split-view scrolling, quick tab switching (`Cmd+1`–`Cmd+9`), performance improvements, and tighter CSP and IPC hardening.
+- **v6.1.0** opens Save As for every save, adds a scrollable Document Outline sidebar (`Cmd+Shift+O`), synchronized Split-view scrolling and quick tab switching (`Cmd+1`–`Cmd+9`), and improves performance, CSP and IPC security.
 - **v6.0.1** protects edits during saves, tab moves and narration, and preserves inline Markdown formatting.
 - **v6.0.0** adds a read-only Rendered view with image text selection and **Copy Image**, plus a separate Editable view with task and code editing and per-tab undo and redo.
 

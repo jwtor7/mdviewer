@@ -514,6 +514,7 @@ function saveContext(event: IpcMainInvokeEvent, pdfOnly = false): SaveContext {
       const pdf = { name: 'PDF Files', extensions: ['pdf'] };
       const result = await dialog.showSaveDialog(parent, {
         title: pdfOnly ? 'Export PDF' : 'Save As',
+        properties: ['showOverwriteConfirmation'],
         defaultPath: path.isAbsolute(name) ? name : path.join(getDefaultSaveDirectory(), name),
         filters: pdfOnly ? [pdf] : [
           { name: 'Markdown Files', extensions: ['md', 'markdown'] },
@@ -527,7 +528,7 @@ function saveContext(event: IpcMainInvokeEvent, pdfOnly = false): SaveContext {
       const { response } = await dialog.showMessageBox(parent, {
         type: 'warning',
         message: `“${name}” changed on disk.`,
-        detail: 'Save As keeps both copies. Reload discards your edits. Overwrite replaces the version on disk.',
+        detail: 'Choose another name to keep both copies. Reload discards your edits. Overwrite replaces the version on disk.',
         buttons: ['Cancel', 'Save As…', 'Reload', 'Overwrite'],
         defaultId: 0,
         cancelId: 0,
@@ -547,7 +548,7 @@ ipcMain.handle(
     { schema: ExportPdfDataSchema, handlerName: 'export-pdf' },
     async (data, event) => {
       if (data.content.length > SECURITY_CONFIG.MAX_CONTENT_SIZE) throw new Error('Content too large');
-      const { filePath } = await documentStore.save({ ...data, filePath: null, saveAs: true }, saveContext(event, true), true);
+      const { filePath } = await documentStore.save({ ...data, filePath: null }, saveContext(event, true), true);
       return { filePath };
     }
   )
@@ -589,7 +590,7 @@ ipcMain.handle(
       try {
         const result = await dialog.showMessageBox(win, {
           type: 'warning',
-          buttons: ['Save', "Don't Save", 'Cancel'],
+          buttons: ['Save As…', "Don't Save", 'Cancel'],
           defaultId: 0,
           cancelId: 2,
           title: 'Unsaved Changes',

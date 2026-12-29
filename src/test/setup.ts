@@ -64,7 +64,6 @@ const mockElectronAPI = {
   onFileOpen: vi.fn(() => vi.fn()), // Returns cleanup function
   onFileNew: vi.fn(() => vi.fn()),
   onFileSave: vi.fn(() => vi.fn()),
-  onFileSaveAs: vi.fn(() => vi.fn()),
   onSaveAllAndQuit: vi.fn(() => vi.fn()),
   onRequestUnsavedDocs: vi.fn(() => vi.fn()),
   onFormatText: vi.fn(() => vi.fn()),

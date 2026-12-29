@@ -40,11 +40,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('file-save', subscription);
     return () => ipcRenderer.removeListener('file-save', subscription);
   },
-  onFileSaveAs: (callback: () => void): (() => void) => {
-    const subscription = () => callback();
-    ipcRenderer.on('file-save-as', subscription);
-    return () => ipcRenderer.removeListener('file-save-as', subscription);
-  },
   onSaveAllAndQuit: (callback: () => Promise<boolean>): (() => void) => {
     const subscription = async () => {
       let saved = false;

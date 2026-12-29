@@ -8,7 +8,7 @@ import { validateFileContent } from '../../utils/fileValidator.js';
 
 // Only call these helpers with main-process resolved selections or native dialog paths.
 const changed = () => new Error('The file changed again. Your draft is still open. Please save again.');
-export const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
+const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 
 function sameFile(a: BigIntStats, b: BigIntStats): boolean {
   return a.dev === b.dev && a.ino === b.ino;
@@ -139,7 +139,7 @@ export async function atomicWrite(target: Destination, bytes: Buffer, stillAutho
     if (!stillAuthorized()) throw new Error('Cancelled');
 
     if (stats) {
-      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Both identities and the write grant were just verified.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Both identities and the active document were just verified.
       await fs.rename(temporary, resolved);
       published = true;
     } else {

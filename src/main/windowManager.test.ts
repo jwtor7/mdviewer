@@ -176,7 +176,7 @@ describe('Document menu routing', () => {
     const template = vi.mocked(Menu.buildFromTemplate).mock.lastCall![0] as MenuItemConstructorOptions[];
     function find(items: MenuItemConstructorOptions[], label: string): MenuItemConstructorOptions | undefined {
       for (const item of items) {
-        if (item.label === label) return item;
+        if (item.label === label || item.accelerator === label) return item;
         if (Array.isArray(item.submenu)) {
           const result = find(item.submenu, label);
           if (result) return result;
@@ -194,7 +194,7 @@ describe('Document menu routing', () => {
     vi.mocked(Menu.getApplicationMenu).mockReturnValue(null);
   });
 
-  it('routes New, Save, Save As, Wrap and Open Recent to the diagram owner', () => {
+  it('routes both Save As shortcuts and file commands to the diagram owner', () => {
     const first = editor();
     const second = editor();
     setMainWindow(first);
@@ -204,10 +204,14 @@ describe('Document menu routing', () => {
     expect(resolveTargetWindow()).toBe(second);
     const open = vi.fn();
     const item = menu(open);
-    for (const label of ['New', 'Save', 'Save As...', 'Wrap Lines', '/tmp/note.md']) click(item(label), child);
+    expect(item('Save As...').accelerator).toBe('CmdOrCtrl+S');
+    expect(item('CmdOrCtrl+Shift+S')).toMatchObject({
+      label: 'Save As...', visible: false, acceleratorWorksWhenHidden: true,
+    });
+    for (const key of ['New', 'CmdOrCtrl+S', 'CmdOrCtrl+Shift+S', 'Wrap Lines', '/tmp/note.md']) click(item(key), child);
     expect(open).toHaveBeenCalledWith('/tmp/note.md', second);
     expect(vi.mocked(second.webContents.send).mock.calls).toEqual([
-      ['file-new'], ['file-save'], ['file-save-as'], ['toggle-word-wrap'],
+      ['file-new'], ['file-save'], ['file-save'], ['toggle-word-wrap'],
     ]);
     expect(first.webContents.send).not.toHaveBeenCalled();
     expect(child.webContents.send).not.toHaveBeenCalled();

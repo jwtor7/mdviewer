@@ -37,19 +37,20 @@ The renderer uses the type inferred from `SaveFileDataSchema` in `src/types/ipc-
 | --- | --- |
 | `content` | Markdown string, limited to 10,485,760 UTF-16 code units |
 | `filename` | Nonempty display name used to suggest a filename |
-| `filePath` | Current path or `null` |
-| `saveAs` | Optional boolean requesting a native picker |
+| `filePath` | Current source path or `null`, used for the filename suggestion and source checks |
 | `binding` | Optional document token and last confirmed disk revision |
 
 ## File access and Save
 
 `isPathSafe()` checks extensions. The open path accepts Markdown and the configured conversion formats. A selection, native drop or paste can authorize reads for the selected path and its resolved name in one window. The main process rechecks that mapping on subsequent file requests.
 
-Direct Save uses a separate grant. After a successful Markdown read or Markdown Save As, the main process issues a random document token. The owning renderer activates it when the tab mounts. Both the selected and resolved names must be Markdown. Tab closure and path changes retire the old token. A transferred tab gets a separate token in the destination window. Main-frame navigation clears grants.
+Every document save and export requires a new selection in the native save dialog. Only the path returned by the dialog can become the destination. The strict save schema rejects extra fields, including the former `saveAs` flag. A file path or document token cannot authorize a write.
 
-- Missing, linked, retargeted or unbound destinations require a native selection. Converted inputs default to a sibling Markdown filename. Unsupported output extensions and attempts to export over the converted source are rejected.
-- The file watcher reloads clean documents. A dirty tab keeps its changes. Direct Save compares the last confirmed revision with the file identity, modification time and bytes on disk, even when a watch event has not arrived. A mismatch requires a user decision.
-- Saves are ordered per document in the renderer and per resolved destination in the main process. Writes go to an exclusive sibling, preserve existing POSIX ownership and permission bits, flush and recheck the destination and grant before publication. On macOS the bundled helper copies access control lists and extended attributes between verified file descriptors. A helper failure stops publication. Existing destinations use rename. New destinations use a link that fails if the name is already taken. External programs do not participate in this queue.
+After a Markdown read or save, the main process issues a document token to track the tab and check its disk revision. The owning renderer activates the token when the tab mounts. Tab closure and path changes retire the old token. A transferred tab gets a separate token in the destination window. Main-frame navigation clears grants.
+
+- Open Markdown files suggest a copy name. Converted inputs default to a sibling Markdown filename. The main process rejects symbolic links at the destination, unsupported output extensions and attempts to export over the converted source.
+- The file watcher reloads clean documents. A dirty tab keeps its changes. If the user selects the open document’s original destination, the main process compares its last confirmed revision with the file identity, modification time and bytes on disk, even when a watch event has not arrived. A mismatch requires a user decision.
+- Saves are ordered per document in the renderer and per resolved destination in the main process. Writes go to an exclusive sibling, preserve existing POSIX ownership and permission bits, flush and recheck the destination and requesting window before publication. On macOS the bundled helper copies access control lists and extended attributes between verified file descriptors. A helper failure stops publication. Existing destinations use rename. New destinations use a link that fails if the name is already taken. External programs do not participate in this queue.
 - The result distinguishes a saved Markdown file, a reload and a PDF or plain-text export. An export never clears unsaved Markdown changes.
 
 ## Navigation and external links

@@ -13,8 +13,7 @@ export const useFileHandler = (
   closeTab: (id: string) => void,
   showError: (message: string) => void,
   onSave?: () => void,
-  onNewFile?: () => void,
-  onSaveAs?: () => void
+  onNewFile?: () => void
 ): void => {
   const pending = useRef<Document | null>(null);
   useEffect(() => {
@@ -135,14 +134,9 @@ export const useFileHandler = (
         }
       });
 
-      // Listen for file-save event from main process (File → Save menu)
+      // Both native Save As accelerators dispatch one event.
       const cleanupFileSave = onSave ? window.electronAPI.onFileSave(() => {
         onSave();
-      }) : null;
-
-      // Listen for file-save-as event from main process (File → Save As... menu)
-      const cleanupFileSaveAs = onSaveAs && window.electronAPI.onFileSaveAs ? window.electronAPI.onFileSaveAs(() => {
-        onSaveAs();
       }) : null;
 
       // Cleanup listeners on unmount or dependency change
@@ -150,8 +144,7 @@ export const useFileHandler = (
         cleanupFileOpen();
         cleanupFileNew();
         if (cleanupFileSave) cleanupFileSave();
-        if (cleanupFileSaveAs) cleanupFileSaveAs();
       };
     }
-  }, [addDocument, updateExistingDocument, findDocumentByPath, setActiveTabId, documents, closeTab, showError, onSave, onNewFile, onSaveAs]);
+  }, [addDocument, updateExistingDocument, findDocumentByPath, setActiveTabId, documents, closeTab, showError, onSave, onNewFile]);
 };

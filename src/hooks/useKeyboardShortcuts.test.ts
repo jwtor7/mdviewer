@@ -747,14 +747,13 @@ describe('useKeyboardShortcuts', () => {
 });
 
 describe('exact keyboard shortcuts', () => {
-  it('separates Save and Save As, ignores repeated, modified and composing input, and selects tabs', () => {
+  it('routes both Save As shortcuts to the same action, ignores extra modifiers, repeats and composition, and selects tabs', () => {
     const onSave = vi.fn();
-    const onSaveAs = vi.fn();
     const onToggleOutline = vi.fn();
     const onSelectTabIndex = vi.fn();
     renderHook(() => useKeyboardShortcuts({
       onBold: vi.fn(), onItalic: vi.fn(), onToggleView: vi.fn(), onToggleTheme: vi.fn(),
-      onSave, onSaveAs, onToggleOutline, onSelectTabIndex,
+      onSave, onToggleOutline, onSelectTabIndex,
     }));
     const press = (key: string, modifiers: KeyboardEventInit = {}) => window.dispatchEvent(
       new KeyboardEvent('keydown', { key, metaKey: true, ...modifiers }));
@@ -770,8 +769,7 @@ describe('exact keyboard shortcuts', () => {
     press('9');
     press('2', { shiftKey: true });
     press('3', { altKey: true });
-    expect(onSave).toHaveBeenCalledOnce();
-    expect(onSaveAs).toHaveBeenCalledOnce();
+    expect(onSave).toHaveBeenCalledTimes(2);
     expect(onToggleOutline).toHaveBeenCalledOnce();
     expect(onSelectTabIndex.mock.calls).toEqual([[0], [8]]);
   });

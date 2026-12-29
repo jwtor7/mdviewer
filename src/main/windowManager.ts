@@ -97,6 +97,10 @@ export const createMenu = (
     click: (): void => { onClearRecentFiles(); }
   });
 
+  const saveAs: MenuItemConstructorOptions = {
+    label: 'Save As...',
+    click: (_, win) => resolveTargetWindow(win)?.webContents.send('file-save'),
+  };
   const template: MenuItemConstructorOptions[] = [
     {
       label: 'File',
@@ -131,14 +135,9 @@ export const createMenu = (
           else resolveTargetWindow(win)?.webContents.send('close-tab');
         }},
         { type: 'separator' },
-        { label: 'Save', accelerator: 'CmdOrCtrl+S', click: (_, win): void => {
-          const target = resolveTargetWindow(win);
-          if (target) target.webContents.send('file-save');
-        }},
-        { label: 'Save As...', accelerator: 'CmdOrCtrl+Shift+S', click: (_, win): void => {
-          const target = resolveTargetWindow(win);
-          if (target) target.webContents.send('file-save-as');
-        }},
+        { ...saveAs, accelerator: 'CmdOrCtrl+S' },
+        // Keep the conventional Save As shortcut without duplicating the menu item.
+        { ...saveAs, accelerator: 'CmdOrCtrl+Shift+S', visible: false, acceleratorWorksWhenHidden: true },
         { type: 'separator' },
         { role: 'quit' }
       ]
@@ -344,7 +343,7 @@ export const createWindow = (
       if (win.isDestroyed() || !unsavedDocs.length) return;
       const result = await dialog.showMessageBox(win, {
         type: 'warning',
-        buttons: [unsavedDocs.length === 1 ? 'Save' : 'Save All', "Don't Save", 'Cancel'],
+        buttons: [unsavedDocs.length === 1 ? 'Save As…' : 'Save All…', "Don't Save", 'Cancel'],
         defaultId: 0,
         cancelId: 2,
         title: 'Unsaved Changes',

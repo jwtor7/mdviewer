@@ -21,13 +21,15 @@ describe('IPC frame and save request checks', () => {
     }
   });
 
-  it('rejects forged payload shapes and preserves Save As and valid binding fields', () => {
+  it('accepts valid bindings but rejects any renderer switch for bypassing Save As', () => {
     const payload = {
-      filename: 'test.md', content: '', filePath: null, saveAs: true,
+      filename: 'test.md', content: '', filePath: '/tmp/test.md',
       binding: { token: crypto.randomUUID(), revision: 'a'.repeat(64) },
     };
     expect(SaveFileDataSchema.parse(payload)).toEqual(payload);
-    expect(SaveFileDataSchema.safeParse({ ...payload, saveAs: 'false' }).success).toBe(false);
+    for (const saveAs of [true, false, 'false']) {
+      expect(SaveFileDataSchema.safeParse({ ...payload, saveAs }).success).toBe(false);
+    }
     expect(SaveFileDataSchema.safeParse({ ...payload, binding: { token: 'unbound' } }).success).toBe(false);
   });
 });

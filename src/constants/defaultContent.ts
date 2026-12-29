@@ -175,8 +175,8 @@ npm run test
 2. **View Modes**: Press \`Cmd+E\` to cycle through Rendered → Raw → Split → Text → Editable. Use Rendered to select text and copy images. In Editable, click a task label, paragraph or code block to edit it. Use Cmd+Z to undo and Cmd+Shift+Z to redo
 3. **Themes**: Press \`Cmd+T\` to cycle through all 5 themes
 4. **Horizontal Scrolling**: Switch to Raw view to test wide code blocks and long lines
-5. **Text Export**: Press \`Cmd+Shift+S\` and save as \`.txt\` to export plain text (markdown stripped)
-6. **PDF Export**: Press \`Cmd+Shift+S\` and save as \`.pdf\` to test PDF generation
+5. **Save As** opens every time you press \`Cmd+S\` or \`Cmd+Shift+S\`. For an open Markdown file, try the suggested copy name to keep the original.
+6. **Export** a PDF or plain-text copy by choosing \`.pdf\` or \`.txt\` in Save As.
 7. **Copy**: Test "Copy to Clipboard" in both Rendered mode (rich HTML) and Raw mode (plain text)
 
 ---
